@@ -30,6 +30,9 @@ function wsolWrapIxs(owner, ata, lamports, tokenProgram) {
 const wsolEnsureAtaIx = (owner, ata, tokenProgram) => createAssociatedTokenAccountIdempotentInstruction(owner, ata, owner, WSOL_MINT, tokenProgram);
 const wsolCloseIx = (owner, ata, tokenProgram) => createCloseAccountInstruction(ata, owner, owner, [], tokenProgram);
 
+const BET_COLS = '40px 1fr 100px 100px 90px 120px';
+const BET_MIN_W = '630px';
+
 function ROIBar({ current, target }) {
   const pct = Math.min((current / target) * 100, 100);
   return (
@@ -165,13 +168,13 @@ export default function GamePage() {
             const d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
             return { ...d, created_at: e.created_at };
           }));
-          const jc = evs.find(e => e.event_type === 'JackpotClaimed');
-          if (jc) {
-            const d = typeof jc.data === 'string' ? JSON.parse(jc.data) : jc.data;
-            // JackpotClaimed amounts are stored as HEX strings (base units) in the event data; divide by DEC at render.
-            const gross = parseInt(d.grossJackpot || d.amount, 16);
-            if (!isNaN(gross)) setClaimedJackpot(gross);
-          }
+          // ⚠️ THE CLAIMED JACKPOT IS NOT READ FROM THE EVENT ANY MORE. Its amount was written as
+          // HEX up to game 16 and as DECIMAL from game 17 on, and a decimal string of digits is
+          // itself valid hex — so parsing as hex never threw, it just returned ~68x the real figure
+          // and told a live winner he had made 346 SOL instead of 5.09. The two formats cannot be
+          // told apart by inspection, so sniffing would be a guess; games.final_jackpot is correct
+          // for every claimed game and is already on this payload.
+          if (data.final_jackpot != null) setClaimedJackpot(Number(data.final_jackpot));
         } catch (e) { console.error('Failed to fetch events:', e); }
       }
       // Fetch usernames for all players
@@ -204,6 +207,26 @@ if (wallets.length > 0) {
   function formatAmount(amount) {
     return money(parseInt(amount) / DEC);
   }
+
+  // WHEN a bet landed. In a last-bettor-wins game the PACE is half the story and the table had no
+  // way to show it. bets carry `placed_at` as an ISO string (the games LIST uses unix seconds —
+  // different shape, do not copy one formatter to the other blindly).
+  function fmtWhen(iso) {
+    if (!iso) return '—';
+    const t = new Date(iso).getTime();
+    if (!Number.isFinite(t)) return '—';
+    const s = Math.floor((Date.now() - t) / 1000);
+    if (s < 10) return 'just now';
+    if (s < 60) return `${s}s ago`;
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) {
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      return m ? `${h}h ${m}m ago` : `${h}h ago`;
+    }
+    return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  }
+  const fullWhen = (iso) => iso ? new Date(iso).toLocaleString() : '';
 
   function shortAddress(addr) {
     return `${addr.slice(0, 6)}...${addr.slice(-4)}`;
@@ -788,8 +811,8 @@ async function handleWithdraw(bet) {
             </div>
             <div style={{
               display: 'grid',
-              gridTemplateColumns: '40px 1fr 100px 100px 120px',
-              minWidth: '540px',
+              gridTemplateColumns: BET_COLS,
+              minWidth: BET_MIN_W,
               padding: '12px 24px',
               borderBottom: '1px solid var(--border)',
               fontSize: '10px',
@@ -800,6 +823,7 @@ async function handleWithdraw(bet) {
               <span>PLAYER</span>
               <span>AMOUNT{SYM ? ` (${SYM})` : ''}</span>
               <span style={{ display: 'inline-flex', alignItems: 'center' }}>ROI TARGET<Tooltip>How much each bet must accumulate before the bettor can withdraw. Once a bet has earned (bet x ROI%) on top of itself, the player can cash out at bet + ROI.</Tooltip></span>
+              <span>WHEN</span>
               <span>STATUS</span>
             </div>
 
@@ -839,8 +863,8 @@ async function handleWithdraw(bet) {
                   return (
                     <div key={bet.id} data-bet-index={bet.bet_index} style={{
                       display: 'grid',
-                      gridTemplateColumns: '40px 1fr 100px 100px 120px',
-              minWidth: '540px',
+                      gridTemplateColumns: BET_COLS,
+                      minWidth: BET_MIN_W,
                       padding: '16px 24px',
                       borderBottom: '1px solid var(--border)',
                       alignItems: 'center',
@@ -862,6 +886,10 @@ async function handleWithdraw(bet) {
                       </span>
                       <span style={{ fontSize: '13px' }}>{formatAmount(bet.amount)}</span>
                       <span style={{ fontSize: '13px' }}>{formatAmount(bet.roi_target)}</span>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}
+                            title={fullWhen(bet.placed_at)}>
+                        {fmtWhen(bet.placed_at)}
+                      </span>
                       <span style={{ fontSize: '10px', letterSpacing: '0.05em', color: 'var(--text-primary)' }}>
                         {bet.withdrawn ? (
                           <span style={{ color: 'var(--text-muted)' }}>WITHDRAWN</span>

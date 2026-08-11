@@ -15,6 +15,7 @@ const WalletMultiButton = dynamic(
 const NAV_LINKS = [
   { href: '/games',       label: 'GAMES'   },
   { href: '/leaderboard', label: 'HEAT'    },
+  { href: '/airdrop',     label: 'AIRDROP' },
   { href: '/create',      label: 'HOST'    },
   { href: '/profile',     label: 'PROFILE' },
   { href: '/roadmap',     label: 'ROADMAP' },
@@ -79,6 +80,15 @@ export default function Navbar() {
           {NAV_LINKS.map(l => (
             <Link key={l.href} href={l.href} style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '14px' }}>{l.label}</Link>
           ))}
+          {/* ⭐ THE LAUNCHPAD CTA. Deliberately NOT in NAV_LINKS: that array renders muted secondary
+              text, and this is the one action the whole product exists to sell. /launch had no entry
+              point at all — it was reachable only by typing the URL. HOST (/create) is the older flow
+              for a coin that already exists; this one creates the coin AND its game. */}
+          <Link href="/launch" style={{
+            background: 'var(--accent)', color: 'var(--bg)', textDecoration: 'none',
+            fontSize: '14px', fontWeight: 700, letterSpacing: '0.04em',
+            padding: '9px 18px', borderRadius: '6px', whiteSpace: 'nowrap',
+          }}>LAUNCH A COIN</Link>
           {SOCIAL_LINKS.map(s => (
             <a key={s.href} href={s.href} target="_blank" rel="noopener noreferrer" title={s.label} style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', letterSpacing: '0.05em' }}>
               <s.icon />
@@ -123,6 +133,13 @@ export default function Navbar() {
             <div style={{ marginBottom: '12px' }}>
               <ThemeToggle inline />
             </div>
+            {/* Same CTA on mobile, ABOVE the muted list rather than buried in it. */}
+            <Link href="/launch" onClick={() => setDrawerOpen(false)} style={{
+              background: 'var(--accent)', color: 'var(--bg)', textDecoration: 'none',
+              fontSize: '15px', fontWeight: 700, letterSpacing: '0.04em',
+              padding: '12px 16px', borderRadius: '6px', textAlign: 'center',
+              display: 'block', marginBottom: '14px',
+            }}>LAUNCH A COIN</Link>
             {NAV_LINKS.map(l => (
               <Link key={l.href} href={l.href} onClick={() => setDrawerOpen(false)}>{l.label}</Link>
             ))}

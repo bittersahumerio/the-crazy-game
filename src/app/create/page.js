@@ -218,6 +218,24 @@ function pf(val) {
   async function handleSubmit() {
     if (!validate()) return;
     const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002';
+    // ⚠️ THE SERVER IS NOT IN THIS PATH. Unlike /launch, this flow builds initializeGame in the
+    // browser and sends it straight to the chain, so the backend never sees the game name before
+    // it is permanent. Ask it explicitly, before anything is signed.
+    // Single source of truth on purpose (src/bannedWords.js) — a copy of the list in this bundle
+    // would drift from the server's, which is the exact bug this change set out to fix.
+    try {
+      const modRes = await fetch(`${API_URL}/api/moderation/name-check`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: form.name }),
+      });
+      const mod = await modRes.json();
+      if (mod && mod.ok === false) {
+        return toast.error('That name contains a word we do not allow');
+      }
+    } catch (e) {
+      // FAILS OPEN, deliberately: this is a positioning filter, not a safety gate, and breaking
+      // game creation because a moderation call timed out would be the worse outcome.
+    }
     try {
     const nameCheck = await fetch(`${API_URL}/api/games?status=all&name=${encodeURIComponent(form.name)}&limit=1`);
       const nameData = await nameCheck.json();

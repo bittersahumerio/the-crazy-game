@@ -30,6 +30,10 @@ function getDaysLeft(weekEnd) {
   return 'Ending soon';
 }
 
+function formatSol(lamports) {
+  return (parseInt(lamports || 0) / 1_000_000_000).toFixed(3);
+}
+
 function getTiers(payoutPotUsd) {
   if (payoutPotUsd < 10) return [50, 30, 20];
   if (payoutPotUsd < 50) return [35, 25, 18, 13, 9];
@@ -38,10 +42,6 @@ function getTiers(payoutPotUsd) {
   return [15, 11, 9, 7, 6, 5, 4.5, 4, 3.5, 3, 2.5, 2.5, 2, 2, 1.5, 1.5, 1.5, 1.5, 1, 1,
           0.9, 0.9, 0.8, 0.8, 0.8, 0.7, 0.7, 0.7, 0.6, 0.6, 0.6, 0.5, 0.5, 0.5, 0.5,
           0.4, 0.4, 0.4, 0.4, 0.3, 0.3, 0.3, 0.3, 0.3, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2];
-}
-
-function formatSol(lamports) {
-  return (parseInt(lamports || 0) / 1_000_000_000).toFixed(3);
 }
 
 const MEDAL_COLORS = ['#FFD700', '#C0C0C0', '#CD7F32'];
@@ -64,7 +64,8 @@ export default function LeaderboardPage() {
       const res = await fetch(`${API_URL}/api/leaderboard`);
       const json = await res.json();
       setData(json);
-      if (json.entries) fetchUsernames(json.entries);
+      const allPlayers = [...(json.entries || []), ...((json.lastWeek && json.lastWeek.entries) || [])];
+      if (allPlayers.length) fetchUsernames(allPlayers);
     } catch (e) {
       console.error(e);
     } finally {
@@ -251,12 +252,83 @@ export default function LeaderboardPage() {
               </div>
             </div>
 
+            {/* Last week's final results. The payload has always been served by
+                getCurrentStandings(); this renderer was lost in an unversioned
+                edit before the 2026-07-22 sync commit. Denomination follows the
+                week's own pot_currency: closeWeekV2 stamps 'sol' (reward in
+                lamports); pre-migration weeks stay USDC 6dp. */}
+            {data.lastWeek?.entries?.length > 0 && (() => {
+              const lw = data.lastWeek;
+              const isSol = lw.week?.pot_currency !== 'usdc';
+              const fmtWon = (v) => isSol ? `◎${(v / 1_000_000_000).toFixed(3)}` : `$${(v / 1_000_000).toFixed(2)}`;
+              const scov = (f) => Math.floor(parseInt(f) / (isSol ? 100000 : 10000));
+              const totalPaid = lw.entries.reduce((s, e) => s + (parseInt(e.reward) || 0), 0);
+              return (
+                <div style={{ marginTop: '32px', border: '1px solid var(--border)', background: 'var(--bg-card)' }}>
+                  <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ fontFamily: 'var(--font-display)', fontSize: '24px', color: 'var(--text-primary)', letterSpacing: '0.05em' }}>LAST WEEK</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                      {getWeekDates(lw.week.week_start, lw.week.week_end)} · {fmtWon(totalPaid)} paid out
+                    </div>
+                  </div>
+                  <div className="scroll-x">
+                    <div className="lb-row" style={{ display: 'grid', gridTemplateColumns: '60px 1fr 140px 120px', padding: '12px 24px', borderBottom: '1px solid var(--border)', fontSize: '10px', color: 'var(--text-muted)', letterSpacing: '0.08em' }}>
+                      <span>RANK</span>
+                      <span>PLAYER</span>
+                      <span style={{ textAlign: 'right' }}>SCOVILLES</span>
+                      <span style={{ textAlign: 'right' }}>WON</span>
+                    </div>
+                    {lw.entries.map((entry) => {
+                      const r = parseInt(entry.rank);
+                      const won = parseInt(entry.reward) || 0;
+                      return (
+                        <div key={entry.player} className="lb-row" style={{ display: 'grid', gridTemplateColumns: '60px 1fr 140px 120px', padding: '14px 24px', borderBottom: '1px solid var(--border)', alignItems: 'center', background: r <= 3 ? 'rgba(255,255,255,0.02)' : 'transparent' }}>
+                          <span style={{ fontFamily: 'var(--font-display)', fontSize: '22px', color: r <= 3 ? MEDAL_COLORS[r - 1] : 'var(--text-muted)' }}>{r}</span>
+                          <Link href={usernames[entry.player] ? `/profile/${usernames[entry.player]}` : '#'} style={{ fontSize: '13px', color: 'var(--text-primary)', textDecoration: 'none' }}>
+                            {usernames[entry.player] ? `@${usernames[entry.player]}` : shortAddress(entry.player)}
+                          </Link>
+                          <span style={{ fontSize: '13px', textAlign: 'right', color: 'var(--accent)' }}>{scov(entry.fees_paid)}</span>
+                          <span style={{ fontSize: '13px', textAlign: 'right', color: won > 0 ? 'var(--accent)' : 'var(--text-muted)' }}>{won > 0 ? fmtWon(won) : '—'}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* How it works */}
             <div style={{ marginTop: '32px', border: '1px solid var(--border)', padding: '24px', background: 'var(--bg-card)', fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.8 }}>
               <div style={{ color: 'var(--text-primary)', fontWeight: '700', marginBottom: '8px', letterSpacing: '0.05em' }}>HOW THE HEAT WORKS</div>
               Every fee you pay earns you Scovilles — 1 Scoville per 0.0001 SOL in fees. At the end of each week,
               the top players split 50% of the pot based on their rank. The other 50% rolls over to the next week,
               so the pot keeps growing. Rewards are paid in SOL directly to your wallet.
+
+              {/* The multipliers are LIVE (credited by the indexer since 2026-08-03), so they are stated
+                  as fact here — not as something coming later. They apply ONLY to the fees on your own
+                  opening deposit; bets other players place in your game earn them their own Scovilles at
+                  1x. Mirrored on /airdrop, which shows the Seeds column of the same ladder. */}
+              <div style={{ marginTop: '18px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>
+                <div style={{ color: 'var(--text-primary)', fontWeight: '700', marginBottom: '10px', letterSpacing: '0.05em' }}>EARN THEM FASTER</div>
+                <div style={{ display: 'grid', gap: '2px', background: 'var(--border)', border: '1px solid var(--border)' }}>
+                  {[
+                    ['Place a bet', '1×', null],
+                    ['Start a game', '1.5×', '/create'],
+                    ['Launch a coin', '2×', '/launch'],
+                  ].map(([what, mult, href]) => (
+                    <div key={what} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px', padding: '10px 14px', background: 'var(--bg-card)' }}>
+                      <span style={{ fontSize: '13px', color: 'var(--text-primary)' }}>
+                        {href ? <a href={href} style={{ color: 'var(--text-primary)', textDecoration: 'underline' }}>{what}</a> : what}
+                      </span>
+                      <span style={{ fontFamily: 'var(--font-display)', fontSize: '20px', color: mult === '1×' ? 'var(--text-muted)' : 'var(--accent)' }}>{mult}</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '10px', lineHeight: 1.7 }}>
+                  Applies to the fees on your own opening deposit. A coin launch is also a game start, so it
+                  replaces the 1.5× rather than adding to it. Your <a href="/airdrop" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>Seeds</a> earn on the same actions, at a higher rate.
+                </div>
+              </div>
             </div>
           </>
         )}

@@ -13,6 +13,24 @@ const PAGE_SIZE = 50;
 // [v10] Read-only connection to resolve each game's token symbol/decimals (single-account reads, proxy-safe).
 const rpcConnection = new Connection(process.env.NEXT_PUBLIC_RPC_URL || 'http://127.0.0.1:8899', 'confirmed');
 
+// `start_time` is unix SECONDS from the chain, not an ISO string like the bets carry — multiplying is
+// not optional, and forgetting it dates every game to 1970.
+//
+// Relative while the game is young, an absolute date once it is not. One format cannot do both jobs:
+// "23d ago" tells you nothing useful about an old game, and "17 Jul" tells you nothing about one that
+// started twenty minutes ago. Mirrors the WHEN column on the game page so the two never disagree.
+function startedAt(startSec) {
+  if (!startSec) return '—';
+  const ms = Number(startSec) * 1000;
+  if (!Number.isFinite(ms)) return '—';
+  const s = Math.floor((Date.now() - ms) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+const startedFull = (startSec) => startSec ? new Date(Number(startSec) * 1000).toLocaleString() : '';
+
 function GameCard({ game, tokenInfo }) {
   const timeLeft = game.timer_end - Math.floor(Date.now() / 1000);
   const isExpired = timeLeft <= 0;
@@ -65,6 +83,7 @@ function GameCard({ game, tokenInfo }) {
           overflow: 'hidden',
           cursor: 'pointer',
           transition: 'border-color 0.2s, background 0.2s',
+          position: 'relative',   // anchors the stretched link below
         }}
         onMouseEnter={e => {
           e.currentTarget.style.borderColor = 'var(--accent)';
@@ -74,8 +93,17 @@ function GameCard({ game, tokenInfo }) {
   e.currentTarget.style.borderColor = 'var(--border)';
   e.currentTarget.style.background = 'var(--bg-card)';
 }}
-onClick={() => window.location.href = `/games/${game.game_number}`}
       >
+        {/* A real <a> stretched over the whole card, replacing the old onClick={window.location.href}.
+            An onClick handler is invisible to the browser: no middle-click, no ctrl-click, and no
+            "Open link in new tab" in the context menu. This gives all three for free.
+            It OVERLAYS rather than WRAPS the card because the host's @username below is an <a> too,
+            and nested anchors are invalid HTML — the parser would tear the outer one apart on SSR. */}
+        <Link
+          href={`/games/${game.game_number}`}
+          aria-label={game.name || `Game #${String(game.game_number).padStart(4, '0')}`}
+          style={{ position: 'absolute', inset: 0, zIndex: 1 }}
+        />
         <div style={{ padding: '24px' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', marginBottom: '20px', gap: '14px' }}>
             <div style={{ width: '100px', height: '100px', borderRadius: '16px', overflow: 'hidden', background: 'var(--bg)', border: '1px solid var(--border)', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -97,10 +125,11 @@ onClick={() => window.location.href = `/games/${game.game_number}`}
               </div>
               <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                 hosted by{' '}
+                {/* The @username sits ABOVE the stretched link so it stays its own link — hence the
+                    z-index. stopPropagation is gone with the card's onClick: nothing bubbles now. */}
                 {game.host_username ? (
                   <a href={`/profile/${game.host_username}`}
-                    onClick={e => e.stopPropagation()}
-                    style={{ color: 'var(--text-muted)', textDecoration: 'none', letterSpacing: '0.05em' }}
+                    style={{ color: 'var(--text-muted)', textDecoration: 'none', letterSpacing: '0.05em', position: 'relative', zIndex: 2 }}
                     onMouseEnter={e => e.currentTarget.style.color = 'var(--accent)'}
                     onMouseLeave={e => e.currentTarget.style.color = 'var(--text-muted)'}
                   >
@@ -109,6 +138,14 @@ onClick={() => window.location.href = `/games/${game.game_number}`}
                 ) : (
                   <span>{game.host.slice(0,6)}...{game.host.slice(-4)}</span>
                 )}
+              </div>
+              {/* Age was invisible on these cards: a pot of 1.4 SOL reads completely differently
+                  depending on whether it built up over an hour or a fortnight. Uses `start_time`
+                  (the game's own on-chain field) rather than `created_at`, which is a database
+                  artefact — they happen to match today, and only one of them is authoritative. */}
+              <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '3px' }}
+                   title={startedFull(game.start_time)}>
+                started {startedAt(game.start_time)}
               </div>
             </div>
             <div style={{ textAlign: 'right', flex: 'none' }}>
