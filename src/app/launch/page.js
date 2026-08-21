@@ -18,6 +18,7 @@
 // SDK, and a control that silently did nothing would be worse than none.
 
 import { useState, useEffect } from 'react';
+import { confirmSignature } from '@/lib/confirmTx';
 import { useWallet, useConnection, useAnchorWallet } from '@solana/wallet-adapter-react';
 import dynamic from 'next/dynamic';
 import { Transaction, VersionedTransaction, PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY } from '@solana/web3.js';
@@ -296,17 +297,9 @@ export default function LaunchPage() {
     return Object.keys(e).length === 0;
   }
 
-  async function pollConfirm(sig, what) {
-    const deadline = Date.now() + 60000;
-    while (Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 2000));
-      const st = (await connection.getSignatureStatuses([sig])).value[0];
-      if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) {
-        if (st.err) throw new Error(`${what} failed: ` + JSON.stringify(st.err));
-        return;
-      }
-    }
-    throw new Error(`${what}: confirmation timed out — it may still have landed, check before retrying`);
+  // lastValidBlockHeight is what actually bounds a transaction's life — see lib/confirmTx.js.
+  async function pollConfirm(sig, what, lastValidBlockHeight) {
+    await confirmSignature(connection, sig, { lastValidBlockHeight, label: what });
   }
 
   async function handleLaunch() {
@@ -435,7 +428,8 @@ export default function LaunchPage() {
       const finalTx = VersionedTransaction.deserialize(Buffer.from(cosignData.txBase64, 'base64'));
       sig1 = await connection.sendRawTransaction(finalTx.serialize(), { maxRetries: 5 });
       setStage('Confirming the coin…');
-      await pollConfirm(sig1, 'Coin creation');
+      // /prepare already returns lastValidBlockHeight for exactly this — it was being discarded.
+      await pollConfirm(sig1, 'Coin creation', prepData.lastValidBlockHeight);
 
       }
 
@@ -535,11 +529,12 @@ export default function LaunchPage() {
 
       const tx2 = new Transaction().add(...ixs);
       tx2.feePayer = publicKey;
-      tx2.recentBlockhash = (await connection.getLatestBlockhash('confirmed')).blockhash;
+      const bh2 = await connection.getLatestBlockhash('confirmed');
+      tx2.recentBlockhash = bh2.blockhash;
       const signed2 = await anchorWallet.signTransaction(tx2);
       const sig2 = await connection.sendRawTransaction(signed2.serialize(), { maxRetries: 5 });
       setStage('Confirming the game…');
-      await pollConfirm(sig2, 'Game creation');
+      await pollConfirm(sig2, 'Game creation', bh2.lastValidBlockHeight);
 
       setResult({
         mint: prepData.mint,

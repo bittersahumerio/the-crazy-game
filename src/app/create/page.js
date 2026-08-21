@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { confirmSignature } from '@/lib/confirmTx';
 import { useWallet, useConnection } from '@solana/wallet-adapter-react';
 import dynamic from 'next/dynamic';
 import Navbar from '@/components/Navbar';
@@ -337,21 +338,11 @@ if (nameData.games.some(g => g.host === publicKey.toString())) {
       ixs.push(initIx, fundIx);
       const tx = new Transaction().add(...ixs);
       tx.feePayer = publicKey;
-      tx.recentBlockhash = (await connection.getLatestBlockhash('confirmed')).blockhash;
+      const bh = await connection.getLatestBlockhash('confirmed');
+      tx.recentBlockhash = bh.blockhash;
       const signed = await anchorWallet.signTransaction(tx);
       const sig = await connection.sendRawTransaction(signed.serialize(), { maxRetries: 5 });
-      const deadline = Date.now() + 60000;
-      let confirmed = false;
-      while (Date.now() < deadline) {
-        await new Promise(r => setTimeout(r, 2000));
-        const st = (await connection.getSignatureStatuses([sig])).value[0];
-        if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) {
-          if (st.err) throw new Error('tx failed: ' + JSON.stringify(st.err));
-          confirmed = true;
-          break;
-        }
-      }
-      if (!confirmed) throw new Error('confirmation timeout — the game may still have been created; check My Games');
+      await confirmSignature(connection, sig, { lastValidBlockHeight: bh.lastValidBlockHeight, label: 'Game creation' });
       // Salvador config is now set on-chain via initialize_game args; no backend
       // call needed.
 

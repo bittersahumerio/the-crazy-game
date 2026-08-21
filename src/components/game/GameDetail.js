@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { readGameFromChain } from '@/lib/chainGame';
+import { confirmSignature } from '@/lib/confirmTx';
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import Tooltip from '@/components/Tooltip';
 import TypeBadge, { timerBadgeKind, modeBadgeKind } from '@/components/TypeBadge';
@@ -317,21 +318,14 @@ if (wallets.length > 0) {
     const tx = new Transaction();
     ixs.forEach(ix => tx.add(ix));
     tx.feePayer = publicKey;
-    tx.recentBlockhash = (await connection.getLatestBlockhash('confirmed')).blockhash;
+    // Keep lastValidBlockHeight — it is what actually bounds this transaction's life.
+    const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed');
+    tx.recentBlockhash = blockhash;
     const signed = await anchorWallet.signTransaction(tx);
     const sig = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: true, maxRetries: 5 });
     const tid = toast.loading('Confirming on-chain…');
     try {
-      const deadline = Date.now() + 60000;
-      while (Date.now() < deadline) {
-        await new Promise(r => setTimeout(r, 2000));
-        const st = (await connection.getSignatureStatuses([sig])).value[0];
-        if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) {
-          if (st.err) throw new Error('tx failed: ' + JSON.stringify(st.err));
-          return sig;
-        }
-      }
-      throw new Error('confirmation timeout — it may still have landed; refresh to check');
+      return await confirmSignature(connection, sig, { lastValidBlockHeight, label: 'Transaction' });
     } finally {
       toast.dismiss(tid);
     }

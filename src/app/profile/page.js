@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { confirmSignature } from '@/lib/confirmTx';
 import { useWallet, useConnection, useAnchorWallet } from '@solana/wallet-adapter-react';
 import { PublicKey, Transaction } from '@solana/web3.js';
 import { getAssociatedTokenAddress, createAssociatedTokenAccountIdempotentInstruction, createCloseAccountInstruction } from '@solana/spl-token';
@@ -196,21 +197,13 @@ export default function ProfilePage() {
     const tx = new Transaction();
     ixs.forEach(ix => tx.add(ix));
     tx.feePayer = publicKey;
-    tx.recentBlockhash = (await connection.getLatestBlockhash('confirmed')).blockhash;
+    const bh = await connection.getLatestBlockhash('confirmed');
+    tx.recentBlockhash = bh.blockhash;
     const signed = await anchorWallet.signTransaction(tx);
     const sig = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: true, maxRetries: 5 });
     const tid = toast.loading('Confirming refund on-chain…');
     try {
-      const deadline = Date.now() + 60000;
-      while (Date.now() < deadline) {
-        await new Promise(r => setTimeout(r, 2000));
-        const st = (await connection.getSignatureStatuses([sig])).value[0];
-        if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) {
-          if (st.err) throw new Error('tx failed: ' + JSON.stringify(st.err));
-          return sig;
-        }
-      }
-      throw new Error('confirmation timeout — it may still have landed; refresh to check');
+      return await confirmSignature(connection, sig, { lastValidBlockHeight: bh.lastValidBlockHeight, label: 'Refund' });
     } finally {
       toast.dismiss(tid);
     }
@@ -294,7 +287,7 @@ export default function ProfilePage() {
     try {
       const program = getProgram(anchorWallet, connection);
       const BATCH = 15;
-      const { blockhash } = await connection.getLatestBlockhash('confirmed');
+      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed');
       const txs = [];
       for (let i = 0; i < closeableBets.length; i += BATCH) {
         const tx = new Transaction();
@@ -312,16 +305,23 @@ export default function ProfilePage() {
       const sigs = [];
       for (const s of signed) sigs.push(await connection.sendRawTransaction(s.serialize(), { skipPreflight: true, maxRetries: 5 }));
       // HTTP-poll confirm (the frontend RPC proxy has no WebSocket).
-      const deadline = Date.now() + 90000;
+      // Every tx here shares ONE blockhash, so they all die together at lastValidBlockHeight.
+      // Wall clock is only a backstop for a broken getBlockHeight — see lib/confirmTx.js.
+      const backstop = Date.now() + 180000;
       const pendingSigs = new Set(sigs);
-      while (pendingSigs.size && Date.now() < deadline) {
-        await new Promise(r => setTimeout(r, 2000));
+      while (pendingSigs.size && Date.now() < backstop) {
+        await new Promise((r) => setTimeout(r, 2000));
         const arr = [...pendingSigs];
         const sts = (await connection.getSignatureStatuses(arr)).value;
         arr.forEach((sig, i) => {
           const st = sts[i];
           if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) pendingSigs.delete(sig);
         });
+        if (pendingSigs.size) {
+          let h = null;
+          try { h = await connection.getBlockHeight('confirmed'); } catch (e) { /* bad read: keep polling */ }
+          if (h !== null && h > lastValidBlockHeight) break;   // the whole batch is dead, stop waiting
+        }
       }
       toast.success('Rent reclaimed! ✓');
       setCloseableBets([]);
