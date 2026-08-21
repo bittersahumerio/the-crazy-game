@@ -1,4 +1,5 @@
 'use client';
+import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
 import bs58 from 'bs58';
@@ -53,11 +54,10 @@ export default function GameChat({ gameId }) {
     } catch { /* ignore transient */ }
   }, [gameId]);
 
-  useEffect(() => {
-    fetchMessages();
-    const iv = setInterval(fetchMessages, 3000);
-    return () => clearInterval(iv);
-  }, [fetchMessages]);
+  // 3s -> 60s, and only while the tab is visible. Chat was the single biggest source of traffic on
+  // the whole site (3,619 requests for ONE game in 95 min, per open tab). The user's call on the
+  // trade-off: "we're not chatting business. Chat is nice but it's extra."
+  useVisiblePolling(fetchMessages, 60000, [fetchMessages]);
 
   useEffect(() => { if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight; }, [messages]);
 

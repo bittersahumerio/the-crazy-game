@@ -28,3 +28,8 @@ wallet*.json
 id.json
 *.pem
 *.key
+
+# Local pre-edit snapshots — the commit IS the backup.
+*.pre-*
+*.v9-backup
+*.v10*

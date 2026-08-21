@@ -66,11 +66,26 @@ h1, h2, h3 {
 /* === MOBILE RESPONSIVE UTILITIES === */
 
 /* Show/hide by viewport */
+/* ⚠️ `!important` ON THE BASE .mobile-only RULE IS LOAD-BEARING — do not tidy it away.
+   Navbar.js sets style="display:flex" INLINE on that div, and a plain class rule cannot beat an
+   inline style. So the hamburger rendered at EVERY width: both navs were on screen together on
+   desktop, and the stray 44px button pushed the page past the viewport (1506px of content in a
+   1440px window). The media query below only ever appeared to work because it carries !important.
+   An author `!important` declaration does beat a non-important inline style — that is what makes
+   this correct rather than a hack. The query then needs `flex`, not `initial`, or the toggle loses
+   its layout when it IS shown. */
 .desktop-only { display: initial; }
-.mobile-only  { display: none; }
-@media (max-width: 767px) {
+.mobile-only  { display: none !important; }
+/* ⚠️ 1199px, NOT the 767px everything else in this file uses, and deliberately so.
+   The desktop nav row needs ~1170px (8 links + the LAUNCH A COIN button + 3 socials + the wallet
+   button). At the old 767px breakpoint the row rendered from 768px up and simply overflowed, so
+   the whole PAGE scrolled sideways on any tablet. Measured live before the fix: 1170px of content
+   in a 768px viewport. Handing over to the drawer below 1200px is what actually fixes it.
+   Only .desktop-only / .mobile-only move — every other 767px rule in this file is untouched.
+   Collateral: the small "LAST BET" badge on the game card hides below 1200px too. Acceptable. */
+@media (max-width: 1199px) {
   .desktop-only { display: none !important; }
-  .mobile-only  { display: initial !important; }
+  .mobile-only  { display: flex !important; }
 }
 
 /* Fluid headings — scale smoothly between mobile and desktop */
