@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { readGameFromChain } from '@/lib/chainGame';
 import { confirmSignature } from '@/lib/confirmTx';
+import { gameImageSrc } from '@/lib/gameImage';
 import { useVisiblePolling } from '@/lib/useVisiblePolling';
 import Tooltip from '@/components/Tooltip';
 import TypeBadge, { timerBadgeKind, modeBadgeKind } from '@/components/TypeBadge';
@@ -612,8 +613,8 @@ async function handleWithdraw(bet) {
     <>
         <div style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '20px' }}>
           <div style={{ width: '88px', height: '88px', borderRadius: '16px', overflow: 'hidden', background: 'var(--bg)', border: '1px solid var(--border)', flex: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {(game.image_url || tokenInfo?.image) && !imgFailed
-              ? <img src={game.image_url || tokenInfo.image} alt="" onError={() => setImgFailed(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            {gameImageSrc(game, tokenInfo, API_URL) && !imgFailed
+              ? <img src={gameImageSrc(game, tokenInfo, API_URL)} alt="" onError={() => setImgFailed(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               : <span style={{ color: 'var(--accent)', fontFamily: 'var(--font-display)', fontSize: '28px' }}>{(SYM || game.name || '?').slice(0, 3).toUpperCase()}</span>}
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '16px', flexWrap: 'wrap', minWidth: 0 }}>

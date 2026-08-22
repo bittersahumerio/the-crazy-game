@@ -8,6 +8,7 @@ import HowToPlay from '@/components/HowToPlay';
 import Link from 'next/link';
 import { getTokenInfo, getSelectableTokens } from '@/lib/program';
 
+import { gameImageSrc } from '@/lib/gameImage';
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const PAGE_SIZE = 50;
 // [v10] Read-only connection to resolve each game's token symbol/decimals (single-account reads, proxy-safe).
@@ -70,8 +71,9 @@ function GameCard({ game, tokenInfo }) {
     ? 'var(--accent-red)'
     : poolPct >= 200 ? '#f0c040' : 'var(--accent)';
 
-  // Custom uploaded image (future) takes priority; else the token's logo; else a letter badge.
-  const bannerImg = game.image_url || tokenInfo?.image;
+  // Custom upload wins; otherwise the coin's artwork THROUGH OUR OWN PROXY, never a raw IPFS
+  // gateway — see lib/gameImage.js. Else a letter badge.
+  const bannerImg = gameImageSrc(game, tokenInfo, API_URL);
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
