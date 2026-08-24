@@ -51,6 +51,12 @@ export async function readGameFromChain(gameId) {
       is_paused: !!g.is_paused,
       jackpot_claimed: !!g.jackpot_claimed,
       active_bet_count: num(g.active_bet_count),
+      // [2026-08-24] THE PENDING ROLL COUNT. There is no games column for it, so the API row
+      // cannot carry it and the page had no way to know a roll was in flight. On Solana that
+      // matters more than it sounds: the ORAO path can run to SALVADOR_FALLBACK_TIMEOUT (360s)
+      // before the fixed rate takes over, so without this a saviour stares at an unchanged page
+      // for six minutes with no indication anything is happening.
+      salvation_pending_num: num(g.salvation_pending_num),
     };
   } catch {
     return null;   // page keeps whatever the API gave it

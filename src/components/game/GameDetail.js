@@ -749,6 +749,23 @@ async function handleWithdraw(bet) {
             </div>
             {infoTab === 'SALVATIONS' ? (
               <div className="scroll-x">
+                {/* A roll is in flight. Shown only for Insanity, because it is the only mode
+                    with an oracle to wait on — the fixed and progressive rates are known at
+                    the moment of the save and never pend. */}
+                {game.salvador_mode === 3 && Number(game.salvation_pending_num || 0) > 0 ? (
+                  <div style={{
+                    padding: '12px 24px',
+                    borderBottom: '1px solid var(--border)',
+                    fontSize: '12px',
+                    color: 'var(--accent)',
+                    letterSpacing: '0.06em',
+                  }}>
+                    {String(game.salvation_pending_num)} SAVE{Number(game.salvation_pending_num) === 1 ? null : String.fromCharCode(83)} AWAITING THE ROLL
+                    <span style={{ color: 'var(--text-muted)', letterSpacing: 'normal', marginLeft: '8px' }}>
+                      the tier is being drawn on chain; it lands here when the oracle answers.
+                    </span>
+                  </div>
+                ) : null}
                 <div style={{
                   display: 'grid',
                   gridTemplateColumns: '40px 1fr 60px 70px 90px',
@@ -762,7 +779,9 @@ async function handleWithdraw(bet) {
                   <span>#</span>
                   <span>PLAYER</span>
                   <span style={{ display: 'inline-flex', alignItems: 'center' }}>SAVE #<Tooltip>Running count of saves by this player up through this row. The 1st time this player saved someone shows 1, 2nd time shows 2, etc.</Tooltip></span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>BOUNTY %<Tooltip>What % of the unreserved pool this salvation paid out. In Fixed mode this is constant; in Progressive mode it grows with each save.</Tooltip></span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center' }}>BOUNTY %<Tooltip>{game.salvador_mode === 3
+                    ? 'What % of the unreserved pool this save paid out. Insanity draws one of five tiers: 0.2% (50% chance), 0.5% (30%), 1.5% (15%), 10% (4.9%), 50% (0.1%). Same table as the FAQ.'
+                    : 'What % of the unreserved pool this salvation paid out. In Fixed mode this is constant; in Progressive mode it grows with each save.'}</Tooltip></span>
                   <span style={{ textAlign: 'right', display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end' }}>REWARD<Tooltip>Total earned from saves in this game.</Tooltip></span>
                 </div>
                 {salvations.length === 0 ? (
@@ -796,7 +815,22 @@ async function handleWithdraw(bet) {
                           <a href={`https://solscan.io/account/${s.recipient}`} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none', fontFamily: 'monospace', fontSize: '13px' }}>{s.recipient?.slice(0, 8)}...</a>
                         )}</span>
                         <span style={{ color: 'var(--text-muted)' }}>{playerSalvCount}</span>
-                        <span style={{ color: 'var(--text-muted)' }}>{(s.bps / 100).toFixed(1)}%</span>
+                        {/* ⛔ A FALLBACK IS NOT A ROLL, and rendering it as one hides exactly the
+                            failure this whole state machine exists to survive. When the oracle does
+                            not answer in time the save pays SALVADOR_FALLBACK_BPS (1%) — which is
+                            not one of the five tiers, so the number alone is a tell only we can
+                            read. The indexer already records it (`fallback: roll === null`); it was
+                            simply never shown. */}
+                        {/* ⚠️ GATED ON MODE 3. The stored flag is computed as `roll === null`, and on the
+                            synchronous fixed/progressive path `roll` is initialised to null and never set —
+                            so it reads TRUE there while no oracle was ever involved. Ungated, this marker
+                            would brand every Fixed and Progressive save "NO ROLL". */}
+                        <span style={{ color: (game.salvador_mode === 3 && s.fallback) ? '#f59e0b' : 'var(--text-muted)', display: 'inline-flex', alignItems: 'center' }}>
+                          {(s.bps / 100).toFixed(1)}%
+                          {game.salvador_mode === 3 && s.fallback ? (
+                            <Tooltip>NO ROLL. The oracle did not answer in time, so this save paid the fixed fallback rate instead of drawing a tier. 1% is not one of the five Insanity tiers.</Tooltip>
+                          ) : null}
+                        </span>
                         <span style={{ textAlign: 'right', color: '#22c55e', fontFamily: 'var(--font-display)' }}>{money(s.amount / DEC)} {SYM}</span>
                       </div>
                     );
