@@ -129,11 +129,14 @@ export default function GameDetail({ gameId, embedded = false, chat = false }) {
     return v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, maxFrac) });
   };
 
-  // [host fee] Load the host's accrued fees for a SOL game: read host_vault off the on-chain game account,
-  // then its wSOL balance. Only for the connected host (the collect action is host-only). Non-SOL games
-  // accrue host fees directly into the host's normal token wallet, so they need no collect UI here.
+  // [host fee] Load the host's accrued fees. Host-only, since the collect action is host-only.
+  // [2026-08-24] WAS also gated on isWsolGame, on the belief that non-SOL games accrue host fees straight
+  // into the host's normal token wallet. That is FALSE under v14: fund_game sets game.host_vault to the
+  // host_fee PDA unconditionally, for every game and every token (lib.rs, 'host_vault now points at the
+  // program-owned host-fee PDA'). The gate hid this UI on 13 of the 14 games that had accrued anything --
+  // THE BENJAMIN sat on 2.06 USDC its host could not reach from the app. Scan + numbers: 2026-08-24.
   useEffect(() => {
-    if (!isWsolGame || !isHost || !game?.id) { setHostFeesAccrued(null); return; }
+    if (!isHost || !game?.id) { setHostFeesAccrued(null); return; }
     let cancelled = false;
     (async () => {
       try {
@@ -146,7 +149,7 @@ export default function GameDetail({ gameId, embedded = false, chat = false }) {
       } catch (e) { if (!cancelled) setHostFeesAccrued(null); }
     })();
     return () => { cancelled = true; };
-  }, [isWsolGame, isHost, game?.id, game?.pool_balance, connection]);
+  }, [isHost, game?.id, game?.pool_balance, connection]);
   // Interval unchanged (the countdown still needs fresh state on an active game) but gated on tab
   // visibility, so a page left open in a background tab costs nothing and refreshes on focus.
   useVisiblePolling(fetchGame, 10_000, [gameId]);
@@ -566,10 +569,10 @@ async function handleWithdraw(bet) {
     }
   }
 
-  // [host fee] Collect the host's accrued fees for a SOL game. host_vault is a dedicated host-owned wSOL
-  // account (recorded at fund_game); the host — its owner — moves the accrued wSOL into a throwaway
-  // canonical ATA and closes it, which unwraps to native SOL. The dedicated vault itself stays open (rent
-  // only), so it keeps accruing future host fees. Non-SOL games need no such flow (fees land in the wallet).
+  // [host fee] Collect the host's accrued fees, for ANY game token. host_vault is the host_fee PDA whose
+  // token authority is the host, so the host signs the transfer out directly -- no on-chain instruction,
+  // and it works while the game is LIVE, after it ends, and after the game account is closed.
+  // SOL games additionally close the destination ATA, because for wSOL closing IS the unwrap to native SOL.
   async function handleCollectHostFees() {
     if (!connected || !publicKey || !anchorWallet) return toast.error('Connect wallet first');
     if (!tokenInfo) return toast.error('Loading token info, try again in a moment');
@@ -582,12 +585,18 @@ async function handleWithdraw(bet) {
       let accrued = 0;
       try { const bal = await connection.getTokenAccountBalance(hostVault); accrued = parseInt(bal.value.amount); } catch { accrued = 0; }
       if (!accrued) { toast('No host fees to collect yet'); return; }
-      const canonical = await getAssociatedTokenAddress(WSOL_MINT, publicKey, false, TOKEN_PROGRAM_ID);
+      // NEVER close hostVault itself. process_bet pays the host only while host_vault still has lamports;
+      // if the account is gone it folds the fee into the pool instead, so closing the vault silently
+      // redirects every FUTURE host fee of this game into the jackpot. Only the destination ATA is ever
+      // closed, and only for wSOL, where closing IS the unwrap to native SOL.
+      const isWsol = tokenInfo.mint.equals(WSOL_MINT);
+      const prog = tokenInfo.tokenProgram;
+      const dest = await getAssociatedTokenAddress(tokenInfo.mint, publicKey, false, prog);
       const ixs = [
-        createAssociatedTokenAccountIdempotentInstruction(publicKey, canonical, publicKey, WSOL_MINT, TOKEN_PROGRAM_ID),
-        createTransferCheckedInstruction(hostVault, WSOL_MINT, canonical, publicKey, accrued, tokenInfo.decimals, [], TOKEN_PROGRAM_ID),
-        createCloseAccountInstruction(canonical, publicKey, publicKey, [], TOKEN_PROGRAM_ID),
+        createAssociatedTokenAccountIdempotentInstruction(publicKey, dest, publicKey, tokenInfo.mint, prog),
+        createTransferCheckedInstruction(hostVault, tokenInfo.mint, dest, publicKey, accrued, tokenInfo.decimals, [], prog),
       ];
+      if (isWsol) ixs.push(createCloseAccountInstruction(dest, publicKey, publicKey, [], prog));
       await sendAndConfirmIxs(ixs);
       toast.success(`Collected ${formatAmount(accrued)} ${SYM} in host fees ✓`);
       setHostFeesAccrued({ vault: hostVault.toString(), amount: 0 });
@@ -1128,8 +1137,8 @@ async function handleWithdraw(bet) {
              );
            })()}
 
-           {/* [host fee] SOL-game host: collect accrued host fees (unwraps the dedicated wSOL vault to SOL). */}
-           {isHost && isWsolGame && hostFeesAccrued && hostFeesAccrued.amount > 0 && (
+           {/* [host fee] Host: collect accrued fees. SOL games unwrap to native SOL; token games land in the host's ATA. */}
+           {isHost && hostFeesAccrued && hostFeesAccrued.amount > 0 && (
              <div style={{ background: '#00ff8815', border: '1px solid var(--accent)', padding: '16px', marginBottom: '12px', width: '100%', boxSizing: 'border-box' }}>
                <div style={{ fontSize: '12px', color: 'var(--accent)', letterSpacing: '0.1em', marginBottom: '8px', textAlign: 'center' }}>
                  YOUR HOST FEES
