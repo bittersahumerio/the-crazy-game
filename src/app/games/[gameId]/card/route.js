@@ -51,6 +51,9 @@ function shortAddr(a) {
 
 export async function GET(request, { params }) {
   const { gameId } = await params;
+  // Additive by design: without ?theme=gate nothing below changes, so the existing card
+  // cannot regress while the gate skin is being iterated on.
+  const theme = new URL(request.url).searchParams.get('theme');
   const bebas = await fs.readFile(path.join(process.cwd(), 'public', 'fonts', 'BebasNeue-Regular.ttf'));
 
   let g = null;
@@ -120,6 +123,112 @@ export async function GET(request, { params }) {
       <div style={{ fontSize: 34, color: WHITE, fontFamily: 'Bebas', marginTop: 4, display: 'flex' }}>{value}</div>
     </div>
   );
+
+  if (theme === 'gate') {
+    const ACID = '#b6ff2e', INK = '#eafce0', MUTED = '#9aa890', DANGER = '#ff4d4d';
+
+    // ⛔ NEXT IN LINE IS THE NEXT BET TO **MATURE**, NOT THE LOWEST bet_index.
+    //
+    // The handoff spec ordered by bet_index, and that is wrong in a way that never corrects
+    // itself: bet #0 is the HOST DEPOSIT, which is enormous and effectively never matures, so
+    // every card for the whole life of every game would have named the host.
+    //
+    // MEASURED on THE BENJAMIN: by bet_index the answer was bet 0, needing 25,526,889 more on
+    // the accumulator. The real next was bet 14, needing 288,013 — 89x closer.
+    //
+    // A bet matures when accumulated_base + (cumulative_per_bet - cumulative_at_join) reaches
+    // roi_target, so the distance still to travel is:
+    //     (cumulative_at_join + roi_target - accumulated_base) - cumulative_per_bet
+    // ⚠️ accumulated_base is NOT always zero (1 of 31 open bets carried one), so it stays in.
+    let nextLabel = '—';
+    // A finished game has no next in line, and naming one reads as though play continues.
+    // This card is posted on the jackpot event too, so the dead case is not hypothetical.
+    if (g.is_active && Array.isArray(g.bets)) {
+      const cum = BigInt(g.cumulative_per_bet || 0);
+      const open = g.bets.filter((b) => !b.reserved && !b.withdrawn);
+      let best = null, bestNeed = null;
+      for (const b of open) {
+        let need;
+        try {
+          need = (BigInt(b.cumulative_at_join || 0) + BigInt(b.roi_target || 0)
+                  - BigInt(b.accumulated_base || 0)) - cum;
+        } catch (e) { continue; }
+        if (bestNeed === null || need < bestNeed) { bestNeed = need; best = b; }
+      }
+      const nw = best && best.player;
+      if (nw) {
+        nextLabel = shortAddr(nw);
+        try {
+          const r = await fetch(`${API}/api/users/batch`, {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ wallets: [nw] }), cache: 'no-store',
+          });
+          if (r.ok) { const u = await r.json(); if (u && u[nw]) nextLabel = '@' + u[nw]; }
+        } catch (e) { /* keep the short address */ }
+      }
+    }
+
+    const minBetStr = `${money(Number(g.min_bet) / DEC, decimals >= 8)}${sym ? ' ' + sym : ''}`;
+
+    // Art is optional on purpose: the card must still render the day before the art lands.
+    let monsterUri = null;
+    try {
+      const mbuf = await fs.readFile(path.join(process.cwd(), 'public', 'gate', 'monster.png'));
+      monsterUri = 'data:image/png;base64,' + mbuf.toString('base64');
+    } catch (e) { /* no art yet -> plain dark backdrop */ }
+
+    const gateStat = (label, value) => (
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, alignItems: 'center', padding: '16px 8px', background: 'rgba(10,16,8,0.55)', border: '1px solid rgba(182,255,46,0.28)', borderRadius: 12 }}>
+        <div style={{ display: 'flex', fontSize: 16, color: MUTED, letterSpacing: '0.1em' }}>{label}</div>
+        <div style={{ display: 'flex', fontSize: 30, color: INK, fontFamily: 'Bebas', marginTop: 6 }}>{value}</div>
+      </div>
+    );
+
+    return new ImageResponse(
+      (
+        <div style={{ width: '100%', height: '100%', display: 'flex', position: 'relative', backgroundColor: '#0a0d09', fontFamily: 'sans-serif' }}>
+          {monsterUri
+            ? <img src={monsterUri} width={800} height={1000} style={{ position: 'absolute', top: 0, left: 0, width: 800, height: 1000, objectFit: 'cover' }} />
+            : null}
+          <div style={{ position: 'absolute', top: 0, left: 0, width: 800, height: 1000, display: 'flex', background: 'linear-gradient(180deg, rgba(6,8,4,0.45) 0%, rgba(6,8,4,0.72) 55%, rgba(6,8,4,0.93) 100%)' }} />
+
+          <div style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', padding: 56 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', fontSize: 30, color: ACID, fontFamily: 'Bebas', letterSpacing: '0.12em', textShadow: `0 0 18px ${ACID}66` }}>THE CRAZY GATE</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ display: 'flex', fontSize: 26, color: MUTED, fontFamily: 'Bebas', letterSpacing: '0.06em' }}>#{String(g.game_number).padStart(4, '0')}</div>
+                <div style={{ display: 'flex', alignItems: 'center', padding: '3px 14px', borderRadius: 999, border: `2px solid ${g.is_active ? ACID : DANGER}`, color: g.is_active ? ACID : DANGER, fontSize: 18, letterSpacing: '0.1em' }}>{g.is_active ? 'LIVE' : 'ENDED'}</div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 64 }}>
+              <div style={{ display: 'flex', fontSize: 26, color: ACID, letterSpacing: '0.32em', fontFamily: 'Bebas' }}>IN THE POT</div>
+              <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 6 }}>
+                <div style={{ display: 'flex', fontSize: jpFont, color: INK, fontFamily: 'Bebas', lineHeight: 0.95, textShadow: `0 0 34px ${ACID}88, 0 0 6px ${ACID}` }}>{jpStr}</div>
+                {sym ? <div style={{ display: 'flex', fontSize: Math.round(jpFont * 0.34), color: ACID, fontFamily: 'Bebas', marginLeft: 16 }}>{sym}</div> : null}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 34 }}>
+              <div style={{ display: 'flex', fontSize: 22, color: MUTED, letterSpacing: '0.2em', fontFamily: 'Bebas' }}>{timer.live ? 'TIME LEFT' : 'GAME OVER'}</div>
+              <div style={{ display: 'flex', fontSize: 64, color: ACID, fontFamily: 'Bebas', marginTop: 2, textShadow: `0 0 20px ${ACID}66` }}>{timer.text}</div>
+            </div>
+
+            <div style={{ display: 'flex', marginTop: 'auto', gap: 16 }}>
+              {gateStat('LAST IN', bettorLabel)}
+              {gateStat('MIN BET', minBetStr)}
+              {gateStat('NEXT IN LINE', nextLabel)}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 24 }}>
+              <div style={{ display: 'flex', fontSize: 22, color: MUTED, letterSpacing: '0.14em' }}>thecrazygame.fun</div>
+            </div>
+          </div>
+        </div>
+      ),
+      { ...size, fonts }
+    );
+  }
 
   return new ImageResponse(
     (
