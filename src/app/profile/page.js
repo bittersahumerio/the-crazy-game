@@ -4,14 +4,14 @@ import { useState, useEffect } from 'react';
 import { confirmSignature } from '@/lib/confirmTx';
 import { useWallet, useConnection, useAnchorWallet } from '@solana/wallet-adapter-react';
 import { PublicKey, Transaction } from '@solana/web3.js';
-import { getAssociatedTokenAddress, createAssociatedTokenAccountIdempotentInstruction, createCloseAccountInstruction } from '@solana/spl-token';
+import { getAssociatedTokenAddress, createAssociatedTokenAccountIdempotentInstruction, createCloseAccountInstruction, createTransferCheckedInstruction } from '@solana/spl-token';
 import dynamic from 'next/dynamic';
 import ShareWinButton from '@/components/ShareWinButton';
 import bs58 from 'bs58';
 import Navbar from '@/components/Navbar';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
-import { getTokenInfo, getProgram, getBetPda, getEscrowPda, PROGRAM_ID, WSOL_MINT } from '@/lib/program';
+import { getTokenInfo, getProgram, getBetPda, getEscrowPda, getHostFeeVaultPda, PROGRAM_ID, WSOL_MINT } from '@/lib/program';
 
 const WalletMultiButton = dynamic(
   () => import('@solana/wallet-adapter-react-ui').then(m => m.WalletMultiButton),
@@ -70,6 +70,9 @@ export default function ProfilePage() {
   const [scovilles, setScovilles] = useState(0);
   const [heatRank, setHeatRank] = useState(null);
   const [tokenInfoByMint, setTokenInfoByMint] = useState({});
+  // [host fee] Every host-fee vault of THIS wallet that still holds something. See the effect below.
+  const [hostFeeVaults, setHostFeeVaults] = useState([]);
+  const [collectingFees, setCollectingFees] = useState(false);
 
   useEffect(() => {
     if (connected && publicKey) {
@@ -101,6 +104,137 @@ export default function ProfilePage() {
     })();
     return () => { cancelled = true; };
   }, [activeBets, bets, gamesHosted, wins, pendingBets, connection]);
+
+  /**
+   * [host fee] Find every host-fee vault this wallet owns that still holds a balance.
+   *
+   * WHY THIS LIVES ON THE PROFILE PAGE AND NOT ONLY ON THE GAME PAGE: the fee accrues into a
+   * separate on-chain account per game, and a host who does not already know that exists will
+   * never think to open each of their old games looking for a button. Batching is the small
+   * half of the problem; being FINDABLE is the big half.
+   *
+   * No backend call is needed -- /api/players/:wallet already returns games_hosted with the game
+   * PDA, and the vault address derives from it. One getMultipleAccountsInfo covers 100 games.
+   * NOTE: games_hosted excludes [TEST] games, so their vaults are not listed here. Those are ours
+   * and tiny; widening it would change the whole profile page's query.
+   */
+  useEffect(() => {
+    if (!connection || !gamesHosted.length) { setHostFeeVaults([]); return; }
+    let cancelled = false;
+    (async () => {
+      const games = gamesHosted.filter(g => g.id && g.token_mint);
+      const keys = games.map(g => getHostFeeVaultPda(new PublicKey(g.id)));
+      const infos = [];
+      for (let i = 0; i < keys.length; i += 100) {
+        infos.push(...await connection.getMultipleAccountsInfo(keys.slice(i, i + 100)));
+      }
+      const found = [];
+      infos.forEach((info, i) => {
+        if (!info || !info.data || info.data.length < 72) return;   // never created, or closed
+        // SPL token account layout: mint(32) owner(32) amount(u64 LE) -> amount starts at 64.
+        const dv = new DataView(info.data.buffer, info.data.byteOffset, info.data.byteLength);
+        const amount = dv.getBigUint64(64, true);
+        if (amount <= 0n) return;
+        found.push({
+          gameId: games[i].id, gameNumber: games[i].game_number, gameName: games[i].name,
+          mint: games[i].token_mint, vault: keys[i].toString(), amount: amount.toString(),
+          // The account's program OWNER is the token program -- classic or Token-2022 -- so it
+          // comes back free with the balance and needs no extra lookup.
+          tokenProgram: info.owner.toString(),
+        });
+      });
+      if (!cancelled) setHostFeeVaults(found);
+    })().catch((e) => { console.error('host-fee scan failed:', e); if (!cancelled) setHostFeeVaults([]); });
+    return () => { cancelled = true; };
+  }, [gamesHosted, connection]);
+
+  /**
+   * [host fee] Sweep every vault into the wallet's normal token accounts, one approval for the lot.
+   *
+   * The vault is a program PDA whose TOKEN AUTHORITY is the host, so this is a plain signed
+   * transfer -- no program instruction, and it works on live games, ended games, and games whose
+   * account has already been closed.
+   *
+   * The work is grouped by MINT rather than by game: one destination ATA per token, created
+   * idempotently once per transaction, and for wSOL the close-to-unwrap has to come after ALL of
+   * that mint's transfers, so it is appended to the last chunk only.
+   */
+  async function collectAllHostFees() {
+    if (!connected || !publicKey || !anchorWallet) return toast.error('Connect wallet first');
+    if (!hostFeeVaults.length) return;
+    setCollectingFees(true);
+    const tid = toast.loading(`Collecting fees from ${hostFeeVaults.length} game${hostFeeVaults.length > 1 ? 's' : ''}…`);
+    try {
+      const byMint = new Map();
+      for (const v of hostFeeVaults) {
+        if (!byMint.has(v.mint)) byMint.set(v.mint, []);
+        byMint.get(v.mint).push(v);
+      }
+      const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash('confirmed');
+      const txs = [];
+      for (const [mint, vaults] of byMint) {
+        const ti = tokenInfoByMint[mint] || await getTokenInfo(connection, mint);
+        const mintPk = new PublicKey(mint);
+        const prog = new PublicKey(vaults[0].tokenProgram);
+        const isWsol = mintPk.equals(WSOL_MINT);
+        const dest = await getAssociatedTokenAddress(mintPk, publicKey, false, prog);
+        // MEASURED against mainnet rather than guessed: one ATA-create + one transfer serialises to
+        // 417 bytes with its signature, and every further transfer adds exactly 49 (a 32-byte vault
+        // key plus the instruction). So bytes = 368 + 49n against the 1232 limit, and 17 would fit.
+        // 14 keeps ~140 bytes spare for the wSOL close and leaves the arithmetic obviously safe.
+        const BATCH = 14;
+        for (let i = 0; i < vaults.length; i += BATCH) {
+          const chunk = vaults.slice(i, i + BATCH);
+          const tx = new Transaction();
+          tx.add(createAssociatedTokenAccountIdempotentInstruction(publicKey, dest, publicKey, mintPk, prog));
+          for (const v of chunk) {
+            // NEVER close the vault itself. process_bet pays the host only while the vault still
+            // has lamports; if it is gone the fee folds into the pool instead, so closing it would
+            // silently redirect every FUTURE host fee of a live game into the jackpot.
+            tx.add(createTransferCheckedInstruction(
+              new PublicKey(v.vault), mintPk, dest, publicKey, BigInt(v.amount), ti.decimals, [], prog));
+          }
+          // wSOL only, last chunk only: closing the DESTINATION is what unwraps to native SOL.
+          if (isWsol && i + BATCH >= vaults.length) {
+            tx.add(createCloseAccountInstruction(dest, publicKey, publicKey, [], prog));
+          }
+          tx.feePayer = publicKey;
+          tx.recentBlockhash = blockhash;
+          txs.push(tx);
+        }
+      }
+      const signed = await anchorWallet.signAllTransactions(txs);   // one approval for the whole set
+      const sigs = [];
+      for (const t of signed) sigs.push(await connection.sendRawTransaction(t.serialize(), { skipPreflight: true, maxRetries: 5 }));
+      // HTTP-poll confirm: the frontend RPC proxy has no WebSocket. Same shape as reclaimAllRent --
+      // every tx shares one blockhash, so they all expire together at lastValidBlockHeight.
+      const backstop = Date.now() + 180000;
+      const pendingSigs = new Set(sigs);
+      while (pendingSigs.size && Date.now() < backstop) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const arr = [...pendingSigs];
+        const sts = (await connection.getSignatureStatuses(arr)).value;
+        arr.forEach((sig, i) => {
+          const st = sts[i];
+          if (st && (st.confirmationStatus === 'confirmed' || st.confirmationStatus === 'finalized')) pendingSigs.delete(sig);
+        });
+        if (pendingSigs.size) {
+          let h = null;
+          try { h = await connection.getBlockHeight('confirmed'); } catch (e) { /* bad read: keep polling */ }
+          if (h !== null && h > lastValidBlockHeight) break;
+        }
+      }
+      toast.success('Host fees collected! ✓');
+      setHostFeeVaults([]);
+      setTimeout(() => setGamesHosted(prev => [...prev]), 4000);   // re-runs the scan effect
+    } catch (e) {
+      console.error('collect host fees failed:', e);
+      toast.error('Could not collect host fees — please try again');
+    } finally {
+      toast.dismiss(tid);
+      setCollectingFees(false);
+    }
+  }
 
   async function fetchPoints() {
     try {
@@ -617,6 +751,52 @@ export default function ProfilePage() {
             </div>
           </div>
         )}
+
+        {/* [host fee] Uncollected host fees across every game this wallet has hosted. */}
+        {hostFeeVaults.length > 0 && (() => {
+          // One line per token: the vaults are per game, but a host thinks in tokens.
+          const byMint = {};
+          for (const v of hostFeeVaults) byMint[v.mint] = (byMint[v.mint] || 0n) + BigInt(v.amount);
+          const parts = Object.entries(byMint).map(([mint, raw]) => {
+            const ti = tokenInfoByMint[mint];
+            const dec = ti ? ti.decimals : 6;
+            const sym = mint === WSOL_MINT.toString() ? 'SOL' : (ti?.symbol || '');
+            const v = Number(raw) / 10 ** dec;
+            return `${v.toLocaleString('en-US', { maximumFractionDigits: v < 1 ? 5 : 2 })}${sym ? ' ' + sym : ''}`;
+          });
+          return (
+            <div style={{ border: '1px solid var(--accent)', background: 'var(--accent-dim)', padding: '20px 24px', marginBottom: '32px' }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: '18px', color: 'var(--accent)', marginBottom: '6px' }}>
+                UNCOLLECTED HOST FEES
+              </div>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: 1.5 }}>
+                Your host fee builds up in its own on-chain account for each game you run, so it does not
+                land in your wallet by itself. This collects every one of them into your normal balance —
+                one click, one signature. Games still running keep earning after you collect.
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '28px', color: 'var(--accent)' }}>
+                    {parts.join('  ·  ')}
+                  </div>
+                  <div style={{ fontSize: '10px', color: 'var(--text-muted)', letterSpacing: '0.1em' }}>
+                    ACROSS {hostFeeVaults.length} GAME{hostFeeVaults.length > 1 ? 'S' : ''} YOU HOSTED
+                  </div>
+                </div>
+                <button
+                  onClick={collectAllHostFees}
+                  disabled={collectingFees}
+                  style={{
+                    background: collectingFees ? 'transparent' : 'var(--accent)', color: collectingFees ? 'var(--accent)' : '#000',
+                    border: '1px solid var(--accent)', padding: '12px 24px', fontWeight: '700', fontSize: '12px',
+                    letterSpacing: '0.05em', cursor: collectingFees ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap',
+                  }}>
+                  {collectingFees ? 'COLLECTING…' : 'COLLECT ALL'}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Reclaimable rent — finished-game bets */}
         {closeableBets.length > 0 && (
