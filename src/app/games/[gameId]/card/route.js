@@ -193,11 +193,19 @@ export async function GET(request, { params }) {
     const minBetStr = `${money(Number(g.min_bet) / DEC, decimals >= 8)}${sym ? ' ' + sym : ''}`;
 
     // Art is optional on purpose: the card must still render the day before the art lands.
+    //
+    // JPEG FIRST, and it matters: this is a photograph with no transparency, and the file is
+    // base64'd into the markup on EVERY render. Same 1000x560 crop costs 123 KB as JPEG and
+    // 796 KB as PNG -- about 1 MB of base64 carried on every single post for no visible gain.
+    // PNG stays as a fallback so a hand-dropped monster.png still works.
     let monsterUri = null;
-    try {
-      const mbuf = await fs.readFile(path.join(process.cwd(), 'public', 'gate', 'monster.png'));
-      monsterUri = 'data:image/png;base64,' + mbuf.toString('base64');
-    } catch (e) { /* no art yet -> plain dark backdrop */ }
+    for (const [file, mime] of [['monster.jpg', 'image/jpeg'], ['monster.png', 'image/png']]) {
+      try {
+        const mbuf = await fs.readFile(path.join(process.cwd(), 'public', 'gate', file));
+        monsterUri = 'data:' + mime + ';base64,' + mbuf.toString('base64');
+        break;
+      } catch (e) { /* try the next name, then fall through to a plain dark backdrop */ }
+    }
 
     // THE MOCKUP IS THE SPEC, NOT THE HANDOFF'S JSX. gate-card-mockup.html is LANDSCAPE
     // 1000x560 with a toothed frame, four stats in one row and the narrator's line on the card.
@@ -248,10 +256,22 @@ export async function GET(request, { params }) {
           {monsterUri
             ? <img src={monsterUri} width={GATE_W} height={GATE_H} style={{ position: 'absolute', top: 0, left: 0, width: GATE_W, height: GATE_H, objectFit: 'cover' }} />
             : null}
-          <div style={{ position: 'absolute', top: 0, left: 0, width: GATE_W, height: GATE_H, display: 'flex', background: 'linear-gradient(180deg, rgba(6,8,4,0.55) 0%, rgba(6,8,4,0.70) 55%, rgba(6,8,4,0.88) 100%)' }} />
+          {/* The scrim exists for the TEXT, not for the art -- so it is heavy at the top and
+              bottom bands where the header, stats and quip sit, and nearly clear across the
+              middle so the gate's face survives. A flat 70% wash made the art pointless. */}
+          <div style={{ position: 'absolute', top: 0, left: 0, width: GATE_W, height: GATE_H, display: 'flex', background: monsterUri
+            ? 'linear-gradient(180deg, rgba(5,7,4,0.88) 0%, rgba(5,7,4,0.30) 22%, rgba(5,7,4,0.22) 55%, rgba(5,7,4,0.80) 82%, rgba(5,7,4,0.94) 100%)'
+            : 'linear-gradient(180deg, rgba(6,8,4,0.55) 0%, rgba(6,8,4,0.70) 55%, rgba(6,8,4,0.88) 100%)' }} />
 
-          <img src={teeth(true)} width={GATE_W} height={TEETH_H} style={{ position: 'absolute', top: 0, left: 0, width: GATE_W, height: TEETH_H }} />
-          <img src={teeth(false)} width={GATE_W} height={TEETH_H} style={{ position: 'absolute', bottom: 0, left: 0, width: GATE_W, height: TEETH_H }} />
+          {/* THE DRAWN TEETH ARE A STAND-IN FOR THE ART, NOT A FRAME AROUND IT. The monster is
+              already a ring of teeth; painting a flat olive zigzag over its own jaws just
+              buried the detail. So they render only while there is no art. */}
+          {monsterUri ? null : (
+            <img src={teeth(true)} width={GATE_W} height={TEETH_H} style={{ position: 'absolute', top: 0, left: 0, width: GATE_W, height: TEETH_H }} />
+          )}
+          {monsterUri ? null : (
+            <img src={teeth(false)} width={GATE_W} height={TEETH_H} style={{ position: 'absolute', bottom: 0, left: 0, width: GATE_W, height: TEETH_H }} />
+          )}
 
           <div style={{ position: 'absolute', top: PAD_Y, left: PAD_X, width: GATE_W - PAD_X * 2, height: GATE_H - PAD_Y * 2, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
