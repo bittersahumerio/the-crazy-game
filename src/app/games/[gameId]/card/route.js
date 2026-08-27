@@ -53,7 +53,12 @@ export async function GET(request, { params }) {
   const { gameId } = await params;
   // Additive by design: without ?theme=gate nothing below changes, so the existing card
   // cannot regress while the gate skin is being iterated on.
-  const theme = new URL(request.url).searchParams.get('theme');
+  const sp = new URL(request.url).searchParams;
+  const theme = sp.get('theme');
+  // The narrator's line is painted ON the card (the mockup's quip), so it arrives as a
+  // parameter. A username can reach it -- but this is an IMAGE, where markup means nothing,
+  // so it needs flattening and a cap, not escaping.
+  const quip = (sp.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 140);
   const bebas = await fs.readFile(path.join(process.cwd(), 'public', 'fonts', 'BebasNeue-Regular.ttf'));
 
   let g = null;
@@ -64,6 +69,21 @@ export async function GET(request, { params }) {
 
   const size = { width: 800, height: 1000 };
   const fonts = [{ name: 'Bebas', data: bebas, style: 'normal', weight: 400 }];
+
+  // BEBAS NEUE HAS NO LOWERCASE. It is a caps-only display face, and it was the ONLY font
+  // embedded -- so every glyph on the card came out uppercase. That is fine for the existing
+  // card, which is all labels and numbers, but the gate's quip is the narrator's voice and
+  // that voice is deliberately lowercase: '@bs2 took the front' became '@BS2 TOOK THE FRONT'.
+  // Usernames were being shouted too.
+  //
+  // The body face is loaded into a SEPARATE array used only by the gate branch. Adding a
+  // second entry to `fonts` would change what the DEFAULT card resolves 'sans-serif' to, and
+  // that card is live in Telegram right now -- no reason to risk it for a skin.
+  let gateFonts = fonts;
+  try {
+    const body = await fs.readFile(path.join(process.cwd(), 'public', 'fonts', 'NotoSans-Regular.ttf'));
+    gateFonts = fonts.concat([{ name: 'Body', data: body, style: 'normal', weight: 400 }]);
+  } catch (e) { /* fall back to caps-only rather than failing the render */ }
 
   if (!g || !g.game_number) {
     return new ImageResponse(
@@ -125,7 +145,9 @@ export async function GET(request, { params }) {
   );
 
   if (theme === 'gate') {
-    const ACID = '#b6ff2e', INK = '#eafce0', MUTED = '#9aa890', DANGER = '#ff4d4d';
+    // Straight from the mockup's CSS custom properties, names and all.
+    const ACID = '#b6ff2e', ACID_DIM = '#7fae22', INK = '#eafce0', MUTED = '#7c8a72';
+    const IRON_LIT = '#39422f', BG_GATE = '#0a0d09', DANGER = '#ff4d4d';
 
     // ⛔ NEXT IN LINE IS THE NEXT BET TO **MATURE**, NOT THE LOWEST bet_index.
     //
@@ -177,56 +199,95 @@ export async function GET(request, { params }) {
       monsterUri = 'data:image/png;base64,' + mbuf.toString('base64');
     } catch (e) { /* no art yet -> plain dark backdrop */ }
 
-    const gateStat = (label, value) => (
-      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, alignItems: 'center', padding: '16px 8px', background: 'rgba(10,16,8,0.55)', border: '1px solid rgba(182,255,46,0.28)', borderRadius: 12 }}>
-        <div style={{ display: 'flex', fontSize: 16, color: MUTED, letterSpacing: '0.1em' }}>{label}</div>
-        <div style={{ display: 'flex', fontSize: 30, color: INK, fontFamily: 'Bebas', marginTop: 6 }}>{value}</div>
+    // THE MOCKUP IS THE SPEC, NOT THE HANDOFF'S JSX. gate-card-mockup.html is LANDSCAPE
+    // 1000x560 with a toothed frame, four stats in one row and the narrator's line on the card.
+    // The handoff doc's JSX had already dropped all four of those; this follows the mockup.
+    const GATE_W = 1000, GATE_H = 560;
+    const TEETH_H = Math.round(GATE_H * 0.11);
+    const PAD_X = Math.round(GATE_W * 0.07), PAD_Y = Math.round(GATE_H * 0.12);
+
+    // Satori will not render a <polygon> child, but it renders an <img> of an SVG data URI
+    // perfectly well -- so the teeth are built as a tiny SVG rather than as JSX.
+    const teeth = (down) => {
+      const pts = [down ? '0,0 1000,0 1000,8' : '0,50 1000,50 1000,42'];
+      for (let x = 950, i = 0; x >= 0; x -= 50, i++) {
+        const hi = i % 2 === 0;
+        pts.push(x + ',' + (down ? (hi ? 44 : 8) : (hi ? 6 : 42)));
+      }
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 50" preserveAspectRatio="none">'
+        + '<polygon points="' + pts.join(' ') + '" fill="' + IRON_LIT + '"/></svg>';
+      return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+    };
+
+    // A stat box is small, so the verbose '2H 30M 40S' does not fit. Compact, and it says
+    // ENDED rather than a stale countdown once the game is over.
+    const gateTimer = (() => {
+      if (!g.is_active) return 'ENDED';
+      const diff = Number(g.timer_end) - Math.floor(Date.now() / 1000);
+      if (diff <= 0) return 'ENDING';
+      const d = Math.floor(diff / 86400), h = Math.floor((diff % 86400) / 3600);
+      const m = Math.floor((diff % 3600) / 60), sec = diff % 60;
+      const p2 = (n) => String(n).padStart(2, '0');
+      if (d > 0) return d + 'd ' + h + 'h';
+      if (h > 0) return h + ':' + p2(m) + ':' + p2(sec);
+      return p2(m) + ':' + p2(sec);
+    })();
+
+    const potFont = jpStr.length <= 6 ? 92 : jpStr.length <= 9 ? 78 : jpStr.length <= 12 ? 64 : 52;
+
+    const gateStat = (label, value, isTimer) => (
+      <div style={{ display: 'flex', flexDirection: 'column', flex: 1, alignItems: 'center', justifyContent: 'center', padding: '9px 6px', background: 'rgba(12,17,10,0.60)', border: '1px solid #202a19', borderRadius: 9 }}>
+        <div style={{ display: 'flex', fontSize: 12, color: MUTED, letterSpacing: '0.14em' }}>{label}</div>
+        <div style={{ display: 'flex', fontSize: 19, marginTop: 5, color: isTimer ? ACID : INK, textShadow: isTimer ? `0 0 10px ${ACID}66` : 'none' }}>{value}</div>
       </div>
     );
 
     return new ImageResponse(
       (
-        <div style={{ width: '100%', height: '100%', display: 'flex', position: 'relative', backgroundColor: '#0a0d09', fontFamily: 'sans-serif' }}>
+        <div style={{ width: '100%', height: '100%', display: 'flex', position: 'relative', backgroundColor: BG_GATE, backgroundImage: `radial-gradient(ellipse at 50% 42%, #16200f 0%, ${BG_GATE} 60%, #050704 100%)`, fontFamily: 'Body' }}>
           {monsterUri
-            ? <img src={monsterUri} width={800} height={1000} style={{ position: 'absolute', top: 0, left: 0, width: 800, height: 1000, objectFit: 'cover' }} />
+            ? <img src={monsterUri} width={GATE_W} height={GATE_H} style={{ position: 'absolute', top: 0, left: 0, width: GATE_W, height: GATE_H, objectFit: 'cover' }} />
             : null}
-          <div style={{ position: 'absolute', top: 0, left: 0, width: 800, height: 1000, display: 'flex', background: 'linear-gradient(180deg, rgba(6,8,4,0.45) 0%, rgba(6,8,4,0.72) 55%, rgba(6,8,4,0.93) 100%)' }} />
+          <div style={{ position: 'absolute', top: 0, left: 0, width: GATE_W, height: GATE_H, display: 'flex', background: 'linear-gradient(180deg, rgba(6,8,4,0.55) 0%, rgba(6,8,4,0.70) 55%, rgba(6,8,4,0.88) 100%)' }} />
 
-          <div style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', padding: 56 }}>
+          <img src={teeth(true)} width={GATE_W} height={TEETH_H} style={{ position: 'absolute', top: 0, left: 0, width: GATE_W, height: TEETH_H }} />
+          <img src={teeth(false)} width={GATE_W} height={TEETH_H} style={{ position: 'absolute', bottom: 0, left: 0, width: GATE_W, height: TEETH_H }} />
+
+          <div style={{ position: 'absolute', top: PAD_Y, left: PAD_X, width: GATE_W - PAD_X * 2, height: GATE_H - PAD_Y * 2, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', fontSize: 30, color: ACID, fontFamily: 'Bebas', letterSpacing: '0.12em', textShadow: `0 0 18px ${ACID}66` }}>THE CRAZY GATE</div>
+              <div style={{ display: 'flex', fontSize: 24, color: ACID, fontFamily: 'Bebas', letterSpacing: '0.28em', textShadow: `0 0 12px ${ACID}55` }}>THE CRAZY GATE</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <div style={{ display: 'flex', fontSize: 26, color: MUTED, fontFamily: 'Bebas', letterSpacing: '0.06em' }}>#{String(g.game_number).padStart(4, '0')}</div>
-                <div style={{ display: 'flex', alignItems: 'center', padding: '3px 14px', borderRadius: 999, border: `2px solid ${g.is_active ? ACID : DANGER}`, color: g.is_active ? ACID : DANGER, fontSize: 18, letterSpacing: '0.1em' }}>{g.is_active ? 'LIVE' : 'ENDED'}</div>
+                <div style={{ display: 'flex', fontSize: 20, color: MUTED, fontFamily: 'Bebas', letterSpacing: '0.14em' }}>GAME #{String(g.game_number).padStart(4, '0')}</div>
+                <div style={{ display: 'flex', padding: '3px 9px', borderRadius: 5, background: g.is_active ? ACID : DANGER, color: '#0a0d09', fontSize: 15, letterSpacing: '0.08em' }}>{g.is_active ? 'LIVE' : 'ENDED'}</div>
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 64 }}>
-              <div style={{ display: 'flex', fontSize: 26, color: ACID, letterSpacing: '0.32em', fontFamily: 'Bebas' }}>IN THE POT</div>
-              <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 6 }}>
-                <div style={{ display: 'flex', fontSize: jpFont, color: INK, fontFamily: 'Bebas', lineHeight: 0.95, textShadow: `0 0 34px ${ACID}88, 0 0 6px ${ACID}` }}>{jpStr}</div>
-                {sym ? <div style={{ display: 'flex', fontSize: Math.round(jpFont * 0.34), color: ACID, fontFamily: 'Bebas', marginLeft: 16 }}>{sym}</div> : null}
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+              <div style={{ display: 'flex', fontSize: 15, color: ACID_DIM, letterSpacing: '0.34em' }}>IN THE POT</div>
+              <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 2 }}>
+                <div style={{ display: 'flex', fontSize: potFont, color: INK, fontFamily: 'Bebas', lineHeight: 1, textShadow: `0 0 26px ${ACID}77, 0 0 4px ${ACID}` }}>{jpStr}</div>
+                {sym ? <div style={{ display: 'flex', fontSize: Math.round(potFont * 0.34), color: ACID, fontFamily: 'Bebas', marginLeft: 12, letterSpacing: '0.08em' }}>{sym}</div> : null}
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: 34 }}>
-              <div style={{ display: 'flex', fontSize: 22, color: MUTED, letterSpacing: '0.2em', fontFamily: 'Bebas' }}>{timer.live ? 'TIME LEFT' : 'GAME OVER'}</div>
-              <div style={{ display: 'flex', fontSize: 64, color: ACID, fontFamily: 'Bebas', marginTop: 2, textShadow: `0 0 20px ${ACID}66` }}>{timer.text}</div>
+            <div style={{ display: 'flex', gap: 14 }}>
+              {gateStat('TIMER', gateTimer, true)}
+              {gateStat('LAST IN', bettorLabel, false)}
+              {gateStat('MIN BET', minBetStr, false)}
+              {gateStat('NEXT IN LINE', nextLabel, false)}
             </div>
 
-            <div style={{ display: 'flex', marginTop: 'auto', gap: 16 }}>
-              {gateStat('LAST IN', bettorLabel)}
-              {gateStat('MIN BET', minBetStr)}
-              {gateStat('NEXT IN LINE', nextLabel)}
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 24 }}>
-              <div style={{ display: 'flex', fontSize: 22, color: MUTED, letterSpacing: '0.14em' }}>thecrazygame.fun</div>
-            </div>
+            {quip
+              ? <div style={{ display: 'flex', justifyContent: 'center', width: '100%' }}>
+                  <div style={{ display: 'flex', maxWidth: '88%', textAlign: 'center', fontSize: 16, color: MUTED, lineHeight: 1.35 }}>{'\u201c' + quip + '\u201d'}</div>
+                </div>
+              : null}
           </div>
+
+          <div style={{ position: 'absolute', right: 35, bottom: 12, display: 'flex', fontSize: 13, color: ACID_DIM, letterSpacing: '0.1em' }}>thecrazygame.fun</div>
         </div>
       ),
-      { ...size, fonts }
+      { width: GATE_W, height: GATE_H, fonts: gateFonts }
     );
   }
 
