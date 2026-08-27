@@ -76,14 +76,19 @@ h1, h2, h3 {
    its layout when it IS shown. */
 .desktop-only { display: initial; }
 .mobile-only  { display: none !important; }
-/* ⚠️ 1199px, NOT the 767px everything else in this file uses, and deliberately so.
-   The desktop nav row needs ~1170px (8 links + the LAUNCH A COIN button + 3 socials + the wallet
-   button). At the old 767px breakpoint the row rendered from 768px up and simply overflowed, so
-   the whole PAGE scrolled sideways on any tablet. Measured live before the fix: 1170px of content
-   in a 768px viewport. Handing over to the drawer below 1200px is what actually fixes it.
+/* ⚠️ 1279px, NOT the 767px everything else in this file uses, and deliberately so.
+   MEASURED on prod 2026-08-26, and the earlier 1199px was an off-by-the-logo error: the desktop
+   nav ROW is 1179px, but it sits to the RIGHT of a 243px logo inside a nav with 48px of padding,
+   so the viewport it actually needs is 1179 + 243 + 48 = 1470px. Setting the breakpoint from the
+   row width alone left EVERY width from 1200 to 1469 overflowing -- 1280, 1366 and 1440, i.e. most
+   laptops -- with the whole page scrolling sideways (1445px of content in a 1276px viewport).
+   The row is now also gap-fluid (Navbar.js: clamp(10px, 1vw, 32px)), because 13 gaps at a fixed
+   32px were 416px of the 1179 and a gap cannot flex-shrink. Together: 0px overflow at 1280, 1366,
+   1440 and 1920, drawer below.
    Only .desktop-only / .mobile-only move — every other 767px rule in this file is untouched.
-   Collateral: the small "LAST BET" badge on the game card hides below 1200px too. Acceptable. */
-@media (max-width: 1199px) {
+   Collateral: the small "LAST BET" badge on the game card now hides below 1280 rather than 1200.
+   Acceptable. */
+@media (max-width: 1279px) {
   .desktop-only { display: none !important; }
   .mobile-only  { display: flex !important; }
 }

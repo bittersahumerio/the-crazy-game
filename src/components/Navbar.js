@@ -85,7 +85,7 @@ export default function Navbar() {
           }}>BETA</span>
         </Link>
 
-        <div className="desktop-only" style={{ display: 'flex', gap: '32px', alignItems: 'center' }}>
+        <div className="desktop-only" style={{ display: 'flex', gap: 'clamp(10px, 1vw, 32px)', alignItems: 'center' }}>
           {NAV_LINKS.map(l => (
             <Link key={l.href} href={l.href} style={{
               color: l.accent ? 'var(--accent)' : 'var(--text-secondary)',
