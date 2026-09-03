@@ -36,6 +36,13 @@ const num = (v) => {
 // SOL amounts: enough places to be honest about small positions, not so many they stop being read.
 const sol = (n) => (Math.abs(n) >= 100 ? n.toFixed(2) : Math.abs(n) >= 1 ? n.toFixed(3) : n.toFixed(4));
 
+// ⚠️ The multiple is set in very large type, so its LENGTH is a layout constraint, not just a
+// formatting preference. Satori does not wrap a flex row - it overflows - so a 100x return printed
+// as "142.86x" would push the card apart. Precision drops as the number grows, which is also how
+// anyone reading it thinks: the difference between 1.57x and 1.58x matters, 142x and 143x does not.
+const fmtMultiple = (m) =>
+  (m >= 100 ? m.toFixed(0) : m >= 10 ? m.toFixed(1) : m.toFixed(2)) + 'x';
+
 function stat(label, value, color) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
@@ -95,24 +102,37 @@ export async function GET(req) {
           </div>
         </div>
 
-        {/* the number the card exists for */}
-        <div style={{ display: 'flex', flexDirection: 'column', marginTop: 'auto', marginBottom: 'auto' }}>
-          <div style={{ display: 'flex', fontSize: 26, color: DIM, letterSpacing: '0.14em' }}>
-            {up ? 'PROFIT' : 'LOSS'}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 4 }}>
-            <div style={{ display: 'flex', fontSize: 150, lineHeight: 1, color: colour, fontFamily: 'Bebas' }}>
-              {(up ? '+' : '') + sol(pl)}
+        {/* The two numbers the card exists for, side by side. The multiple is what a trader reads
+            first, so it gets its own column and the largest type on the card rather than a badge
+            tucked next to the SOL amount. */}
+        <div style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          marginTop: 'auto', marginBottom: 'auto',
+        }}>
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', fontSize: 26, color: DIM, letterSpacing: '0.14em' }}>
+              {up ? 'PROFIT' : 'LOSS'}
             </div>
-            <div style={{ display: 'flex', fontSize: 54, color: colour, fontFamily: 'Bebas', marginLeft: 16 }}>SOL</div>
-            {multiple !== null && (
-              <div style={{
-                display: 'flex', marginLeft: 28, padding: '8px 20px', borderRadius: 10,
-                background: CARD, border: `1px solid ${colour}`,
-                fontSize: 48, color: colour, fontFamily: 'Bebas',
-              }}>{multiple.toFixed(2)}x</div>
-            )}
+            <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 4 }}>
+              <div style={{ display: 'flex', fontSize: 108, lineHeight: 1, color: colour, fontFamily: 'Bebas' }}>
+                {(up ? '+' : '') + sol(pl)}
+              </div>
+              <div style={{ display: 'flex', fontSize: 44, color: colour, fontFamily: 'Bebas', marginLeft: 14 }}>SOL</div>
+            </div>
           </div>
+
+          {multiple !== null && (
+            <div style={{
+              display: 'flex', flexDirection: 'column', alignItems: 'center',
+              padding: '18px 40px', borderRadius: 18,
+              background: CARD, border: `2px solid ${colour}`,
+            }}>
+              <div style={{ display: 'flex', fontSize: 22, color: DIM, letterSpacing: '0.16em' }}>RETURN</div>
+              <div style={{ display: 'flex', fontSize: 150, lineHeight: 1, color: colour, fontFamily: 'Bebas' }}>
+                {fmtMultiple(multiple)}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* the working, so the headline is checkable */}
