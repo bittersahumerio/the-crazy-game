@@ -304,8 +304,35 @@ export default function ClaroscuroPage() {
     const sol = (l) => (Number(l) / 1e9).toFixed(6);
     const keys = wallets?.keys || [];
     const f = wallets?.fees;
+    const g = wallets?.signups;
     return (
       <div>
+        <div style={s.card}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div style={s.cardTitle}>WHO HAS TURNED UP</div>
+            <button style={s.btn('secondary')} onClick={() => loadTab('WALLETS')}>REFRESH</button>
+          </div>
+          {!g && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No bot activity recorded yet.</div>}
+          {g && (
+            <div>
+              <div style={s.statGrid}>
+                <div style={s.stat}><div style={s.statLabel}>OPENED THE BOT</div><div style={s.statValue}>{g.opened}</div></div>
+                <div style={s.stat}><div style={s.statLabel}>FUNDED</div><div style={s.statValue}>{g.funded}</div></div>
+                <div style={s.stat}><div style={s.statLabel}>BET OR TRADED</div><div style={s.statValue}>{g.traded}</div></div>
+                <div style={s.stat}><div style={s.statLabel}>NEW TODAY</div>
+                  <div style={{ ...s.statValue, color: g.today > 0 ? 'var(--accent)' : undefined }}>{g.today}</div></div>
+                <div style={s.stat}><div style={s.statLabel}>VIA REFERRAL</div><div style={s.statValue}>{g.referrals}</div></div>
+              </div>
+              {/* The distinction matters enough to print: the first number is nearly free to earn. */}
+              <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                A wallet row exists from the moment someone presses start, so <b>opened</b> counts curiosity.
+                <b> Funded</b> is somebody sending SOL to an address a stranger gave them — that is the
+                conversion. The gap between the two is the number worth watching.
+              </div>
+            </div>
+          )}
+        </div>
+
         <div style={s.card}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <div style={s.cardTitle}>HOT WALLETS ON THE SERVER</div>
