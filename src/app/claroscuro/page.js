@@ -36,7 +36,7 @@ const s = {
   loginBox: { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: '8px', padding: '40px', width: '360px', textAlign: 'center' },
 };
 
-const TABS = ['STATS', 'GAMES', 'TOKENS', 'LEADERBOARD', 'AIRDROP', 'MODERATION', 'MODERATORS', 'SUPPORT', 'ROADMAP', 'TRAFFIC', 'ON-CHAIN'];
+const TABS = ['STATS', 'WALLETS', 'GAMES', 'TOKENS', 'LEADERBOARD', 'AIRDROP', 'MODERATION', 'MODERATORS', 'SUPPORT', 'ROADMAP', 'TRAFFIC', 'ON-CHAIN'];
 const TICKET_STATUS_COLOR = {
   open: { bg: 'var(--status-open-bg)', color: 'var(--status-open-fg)' },
   answered: { bg: 'var(--status-warn-bg)', color: 'var(--status-warn-fg)' },
@@ -56,6 +56,7 @@ export default function ClaroscuroPage() {
   const [tokenFeeBps, setTokenFeeBps] = useState('');
   const [closeGameId, setCloseGameId] = useState('');
 
+  const [wallets, setWallets] = useState(null);
   const [stats, setStats] = useState(null);
   const [balance, setBalance] = useState(null);
   const [treasury, setTreasury] = useState(null);
@@ -122,6 +123,8 @@ export default function ClaroscuroPage() {
       if (t === 'STATS') {
         const [st, b, tr] = await Promise.all([adminFetch('/stats'), adminFetch('/indexer-balance'), adminFetch('/treasury')]);
         setStats(st); setBalance(b); setTreasury(tr);
+      } else if (t === 'WALLETS') {
+        const d = await adminFetch('/wallets'); setWallets(d);
       } else if (t === 'GAMES') {
         const d = await adminFetch('/games'); setGames(d.games);
       } else if (t === 'TOKENS') {
@@ -293,6 +296,77 @@ export default function ClaroscuroPage() {
   }
 
 
+  // Read-only by design. Every number here comes from the sweep script running in report mode, so
+  // there is exactly one definition of what each wallet owes. Moving money stays on SSH: a sweep
+  // needs a destination, and a destination that arrives in a request turns a stolen admin secret
+  // into "send it all to me".
+  function renderWallets() {
+    const sol = (l) => (Number(l) / 1e9).toFixed(6);
+    const keys = wallets?.keys || [];
+    const f = wallets?.fees;
+    return (
+      <div>
+        <div style={s.card}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div style={s.cardTitle}>HOT WALLETS ON THE SERVER</div>
+            <button style={s.btn('secondary')} onClick={() => loadTab('WALLETS')}>REFRESH</button>
+          </div>
+          {!keys.length && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No report yet.</div>}
+          {keys.map(k => {
+            const spare = Number(k.sweepable_lamports) / 1e9;
+            return (
+              <div key={k.name} style={{ borderTop: '1px solid var(--border, #333)', padding: '14px 0' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <div style={{ fontWeight: 600, letterSpacing: '0.05em' }}>{k.name.toUpperCase()}</div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--text-secondary)' }}>{k.address}</div>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', margin: '4px 0 10px' }}>{k.job}</div>
+                <div style={s.statGrid}>
+                  <div style={s.stat}><div style={s.statLabel}>BALANCE</div><div style={s.statValue}>{sol(k.balance_lamports)}</div></div>
+                  <div style={s.stat}><div style={s.statLabel}>MUST KEEP</div><div style={s.statValue}>{sol(k.floor_lamports)}</div></div>
+                  <div style={s.stat}><div style={s.statLabel}>{k.underfunded ? 'SHORT BY' : 'SWEEPABLE'}</div>
+                    <div style={{ ...s.statValue, color: k.underfunded ? '#ff6b6b' : undefined }}>
+                      {Math.abs(spare).toFixed(6)}</div></div>
+                </div>
+                <ul style={{ margin: '10px 0 0 18px', padding: 0, fontSize: 12, color: 'var(--text-secondary)' }}>
+                  {(k.why || []).map((w, i) => <li key={i}>{w}</li>)}
+                </ul>
+                {k.underfunded && (
+                  <div style={{ marginTop: 8, fontSize: 12, color: '#ff6b6b' }}>
+                    Cannot cover what it owes. Top it up rather than sweeping it.</div>)}
+              </div>
+            );
+          })}
+        </div>
+
+        <div style={s.card}>
+          <div style={s.cardTitle}>BOT TRADING FEES &rarr; SEEDS</div>
+          {!f && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No fees recorded yet.</div>}
+          {f && (
+            <div style={s.statGrid}>
+              <div style={s.stat}><div style={s.statLabel}>CREDITED</div><div style={s.statValue}>{f.credited}</div></div>
+              <div style={s.stat}><div style={s.statLabel}>AWAITING CREDIT</div><div style={s.statValue}>{f.uncredited}</div></div>
+              <div style={s.stat}><div style={s.statLabel}>SEEDS PAID</div><div style={s.statValue}>{Number(f.seeds_total || 0).toFixed(2)}</div></div>
+              <div style={s.stat}><div style={s.statLabel}>REAL FEES</div><div style={s.statValue}>{sol(f.real_fee_lamports || 0)}</div></div>
+              <div style={s.stat}><div style={s.statLabel}>TEST-ONLY ROWS</div><div style={s.statValue}>{f.test_only}</div></div>
+            </div>
+          )}
+        </div>
+
+        <div style={s.card}>
+          <div style={s.cardTitle}>MOVING MONEY OUT</div>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            This screen never sends. Sweeping asks for a destination, and a destination supplied over
+            the network would make a stolen admin secret worth the whole balance. It stays on SSH,
+            where the address is typed by a person each time:
+            <div style={{ fontFamily: 'monospace', fontSize: 12, marginTop: 10, padding: '8px 10px', background: 'var(--bg-secondary, #1a1a1a)', borderRadius: 4 }}>
+              ssh -t bittersahumerio@185.165.169.61 &quot;~/sweep-hot-floats.sh&quot;
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
   function renderStats() {
     return (
       <div>
@@ -1021,7 +1095,7 @@ export default function ClaroscuroPage() {
     );
   }
 
-  const renderMap = { STATS: renderStats, GAMES: renderGames, TOKENS: renderTokens, LEADERBOARD: renderLeaderboard, AIRDROP: renderAirdrop, MODERATION: renderModeration, MODERATORS: renderModerators, SUPPORT: renderSupport, ROADMAP: renderRoadmap, TRAFFIC: renderTraffic, 'ON-CHAIN': renderOnChain };
+  const renderMap = { STATS: renderStats, WALLETS: renderWallets, GAMES: renderGames, TOKENS: renderTokens, LEADERBOARD: renderLeaderboard, AIRDROP: renderAirdrop, MODERATION: renderModeration, MODERATORS: renderModerators, SUPPORT: renderSupport, ROADMAP: renderRoadmap, TRAFFIC: renderTraffic, 'ON-CHAIN': renderOnChain };
 
   return (
     <div style={s.page}>
