@@ -14,7 +14,6 @@ const WalletMultiButton = dynamic(
 // Single source of truth for nav links. Add new items here.
 const NAV_LINKS = [
   { href: '/games',       label: 'GAMES'   },
-  { href: '/wallet',      label: 'WALLET'  },
   // ⭐ `accent` = accent-COLOURED TEXT, deliberately not a second filled button. LAUNCH A COIN below
   // is the one filled CTA and stays the only one; two accent buttons side by side would compete for
   // the same click (user, 2026-08-17: "we definitely don't want 2 similar buttons next to each
