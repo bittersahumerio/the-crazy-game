@@ -28,6 +28,23 @@
 // "lowest anywhere", which is unverifiable and one counterexample would discredit the page.
 // ⛔ Still no user counts. The proof offered is the games page.
 import Link from 'next/link';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002';
+
+// ⭐ SERVER-SIDE with a 60s revalidate, not a client fetch: the numbers are the argument, so they
+// should be in the HTML rather than appearing a beat later. A failure returns null and the page
+// falls back to the placeholder copy — a transparency panel that cannot load must not become a
+// panel full of zeroes, which would read as "nothing has happened" rather than "we cannot say".
+async function walletFuel() {
+  try {
+    const r = await fetch(API_URL + '/api/platform/wallet-fuel', { next: { revalidate: 60 } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && j.live ? j : null;
+  } catch (_) { return null; }
+}
+
+const sol = (l) => (Number(l) / 1e9).toFixed(4);
 import Navbar from '@/components/Navbar';
 
 export const metadata = {
@@ -51,7 +68,8 @@ const cta = {
   padding: '14px 28px', borderRadius: '6px', fontSize: '15px',
 };
 
-export default function WalletPage() {
+export default async function WalletPage() {
+  const fuel = await walletFuel();
   return (
     <>
       <Navbar />
@@ -108,6 +126,9 @@ export default function WalletPage() {
         </section>
 
         {/* ── THE WALLET'S TOKEN ───────────────────────────────────────────── */}
+        {/* Until the token launches this stays the placeholder copy. Once bettyfuel is running,
+            the same section becomes a panel of measured facts — which is worth far more than any
+            claim, and is why it was built to flip rather than to be rewritten. */}
         <section style={{ ...card, marginBottom: '18px' }}>
           <div style={eyebrow}>WHAT IS COMING</div>
           <h2 style={h2}>The wallet gets its own token</h2>
@@ -115,12 +136,50 @@ export default function WalletPage() {
             It will be launched on our own launchpad, the same one anybody can use — a game attached
             from the first minute, like every other coin that starts there.
           </p>
-          <p style={{ ...body, margin: 0 }}>
-            <strong style={strong}>A share of the wallet&apos;s trading fees will go to Betty</strong>,
-            the agent that plays, so she can keep betting into games for a long time. Fees collected
-            here turn into a player who never stops showing up — which is the point of building a
-            wallet onto a game rather than beside one.
-          </p>
+
+          {!fuel && (
+            <p style={{ ...body, margin: 0 }}>
+              <strong style={strong}>A share of the wallet&apos;s trading fees will go to Betty</strong>,
+              the agent that plays, so she can keep betting into games for a long time. Fees collected
+              here turn into a player who never stops showing up — which is the point of building a
+              wallet onto a game rather than beside one.
+            </p>
+          )}
+
+          {fuel && (
+            <>
+              <p style={{ ...body, marginBottom: '16px' }}>
+                <strong style={strong}>{(fuel.share_bps / 100)}% of every trading fee goes to Betty</strong>,
+                the agent that plays. She uses it to buy the token and bet it into the game — so the
+                fees you pay come back as a player who never stops showing up.
+              </p>
+              <div style={{ display: 'flex', gap: '28px', flexWrap: 'wrap', marginBottom: '14px' }}>
+                <div>
+                  <div style={label}>WALLET FEES SINCE LAUNCH</div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '30px', marginTop: '4px' }}>
+                    {sol(fuel.revenue_lamports)} SOL</div>
+                </div>
+                <div>
+                  <div style={label}>SENT TO BETTY</div>
+                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '30px', marginTop: '4px', color: 'var(--accent)' }}>
+                    {sol(fuel.shipped_lamports)} SOL</div>
+                </div>
+              </div>
+              {/* ⚠️ Says what the number IS. "Sent" means confirmed on chain, not owed — the gap
+                  between the two is the first thing a sceptic looks for, so name it rather than
+                  let them find it. */}
+              <p style={{ ...body, fontSize: '13px', marginBottom: fuel.game ? '14px' : 0 }}>
+                Sent means it left the wallet and confirmed on chain, counted from the batches
+                themselves rather than worked out as a percentage — so anything still in flight is
+                not counted here.
+              </p>
+              {fuel.game && (
+                <Link href={`/games/${fuel.game.game_number}`} style={{ color: 'var(--accent)', fontSize: '14px' }}>
+                  Watch her play it → {fuel.game.name}
+                </Link>
+              )}
+            </>
+          )}
         </section>
 
         {/* ── PRACTICALITIES ───────────────────────────────────────────────── */}
