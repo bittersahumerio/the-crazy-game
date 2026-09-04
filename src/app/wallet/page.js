@@ -108,15 +108,15 @@ export default async function WalletPage() {
       <Navbar />
       <main style={{ maxWidth: '820px', margin: '0 auto', padding: '0 20px 80px' }}>
 
-        <section style={{ padding: '56px 0 40px' }}>
+        <section style={{ padding: '30px 0 26px' }}>
           <div style={label}>TELEGRAM WALLET · @TCGWALLETBOT</div>
           <h1 style={{
-            fontFamily: 'var(--font-display)', fontSize: 'clamp(34px, 7vw, 56px)',
-            lineHeight: 1.05, margin: '12px 0 18px', letterSpacing: '0.01em',
+            fontFamily: 'var(--font-display)', fontSize: 'clamp(32px, 6vw, 48px)',
+            lineHeight: 1.05, margin: '8px 0 14px', letterSpacing: '0.01em',
           }}>
             Play and trade,<br />from one chat.
           </h1>
-          <p style={{ ...body, fontSize: '16px', maxWidth: '58ch', marginBottom: '28px' }}>
+          <p style={{ ...body, fontSize: '16px', maxWidth: '58ch', marginBottom: '20px' }}>
             A wallet that bets in the games and trades the tokens, without leaving Telegram.
           </p>
           <a href={BOT} target="_blank" rel="noopener noreferrer" style={cta}>OPEN IN TELEGRAM</a>
