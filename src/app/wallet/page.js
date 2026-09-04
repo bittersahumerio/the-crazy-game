@@ -138,12 +138,23 @@ export default async function WalletPage() {
           </p>
 
           {!fuel && (
-            <p style={{ ...body, margin: 0 }}>
-              <strong style={strong}>A share of the wallet&apos;s trading fees will go to Betty</strong>,
-              the agent that plays, so she can keep betting into games for a long time. Fees collected
-              here turn into a player who never stops showing up — which is the point of building a
-              wallet onto a game rather than beside one.
-            </p>
+            <>
+              <p style={{ ...body, marginBottom: '12px' }}>
+                <strong style={strong}>A share of every trading fee will go to Betty</strong>, the
+                agent that plays. She buys the token with it and bets that into the game — so trading
+                the wallet buys its own coin and keeps its game running.
+              </p>
+              <p style={{ ...body, marginBottom: '12px' }}>
+                That is the whole reason to build a wallet onto a game instead of beside one. Fees do
+                not leave as somebody&apos;s revenue; they come back as a player who never stops
+                showing up, for as long as people keep trading.
+              </p>
+              <p style={{ ...body, margin: 0, fontSize: '13px' }}>
+                Once it is running, this section shows the real figures — what the wallet has
+                collected and how much of it has actually reached her — rather than asking you to
+                take any of it on trust.
+              </p>
+            </>
           )}
 
           {fuel && (
