@@ -114,10 +114,10 @@ export default async function WalletPage() {
             fontFamily: 'var(--font-display)', fontSize: 'clamp(32px, 6vw, 48px)',
             lineHeight: 1.05, margin: '8px 0 14px', letterSpacing: '0.01em',
           }}>
-            Play and trade,<br />from one chat.
+            Play and trade, from one chat.
           </h1>
           <p style={{ ...body, fontSize: '16px', maxWidth: '58ch', marginBottom: '20px' }}>
-            A wallet that bets in the games and trades the tokens, without leaving Telegram.
+            A Telegram wallet that bets in the games and trades the tokens.
           </p>
           <a href={BOT} target="_blank" rel="noopener noreferrer" style={cta}>OPEN IN TELEGRAM</a>
         </section>
