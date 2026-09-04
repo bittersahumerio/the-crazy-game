@@ -68,6 +68,39 @@ const cta = {
   padding: '14px 28px', borderRadius: '6px', fontSize: '15px',
 };
 
+function FuelTable({ fuel }) {
+  const cell = { padding: '10px 0', borderTop: '1px solid var(--border)', fontSize: '14px' };
+  const lab = { ...cell, color: 'var(--text-secondary)' };
+  const val = { ...cell, textAlign: 'right', fontFamily: 'var(--font-display)', fontSize: '20px' };
+  const dash = <span style={{ color: 'var(--text-muted)' }}>—</span>;
+  return (
+    <table style={{ width: '100%', borderCollapse: 'collapse', margin: '4px 0 14px' }}>
+      <tbody>
+        <tr>
+          <td style={lab}>Wallet fees since launch</td>
+          <td style={val}>{fuel ? sol(fuel.revenue_lamports) + ' SOL' : dash}</td>
+        </tr>
+        <tr>
+          <td style={lab}>Sent to Betty</td>
+          <td style={{ ...val, color: fuel ? 'var(--accent)' : undefined }}>
+            {fuel ? sol(fuel.shipped_lamports) + ' SOL' : dash}</td>
+        </tr>
+        <tr>
+          <td style={lab}>Share of fees</td>
+          <td style={val}>{fuel ? (fuel.share_bps / 100) + '%' : dash}</td>
+        </tr>
+        <tr>
+          <td style={lab}>The game she plays</td>
+          <td style={{ ...val, fontSize: '15px' }}>
+            {fuel && fuel.game
+              ? <Link href={`/games/${fuel.game.game_number}`} style={{ color: 'var(--accent)' }}>{fuel.game.name}</Link>
+              : dash}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
 export default async function WalletPage() {
   const fuel = await walletFuel();
   return (
@@ -149,6 +182,7 @@ export default async function WalletPage() {
                 not leave as somebody&apos;s revenue; they come back as a player who never stops
                 showing up, for as long as people keep trading.
               </p>
+              <FuelTable fuel={null} />
               <p style={{ ...body, margin: 0, fontSize: '13px' }}>
                 Once it is running, this section shows the real figures — what the wallet has
                 collected and how much of it has actually reached her — rather than asking you to
@@ -164,18 +198,7 @@ export default async function WalletPage() {
                 the agent that plays. She uses it to buy the token and bet it into the game — so the
                 fees you pay come back as a player who never stops showing up.
               </p>
-              <div style={{ display: 'flex', gap: '28px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                <div>
-                  <div style={label}>WALLET FEES SINCE LAUNCH</div>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '30px', marginTop: '4px' }}>
-                    {sol(fuel.revenue_lamports)} SOL</div>
-                </div>
-                <div>
-                  <div style={label}>SENT TO BETTY</div>
-                  <div style={{ fontFamily: 'var(--font-display)', fontSize: '30px', marginTop: '4px', color: 'var(--accent)' }}>
-                    {sol(fuel.shipped_lamports)} SOL</div>
-                </div>
-              </div>
+              <FuelTable fuel={fuel} />
               {/* ⚠️ Says what the number IS. "Sent" means confirmed on chain, not owed — the gap
                   between the two is the first thing a sceptic looks for, so name it rather than
                   let them find it. */}
