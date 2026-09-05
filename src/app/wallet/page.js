@@ -174,8 +174,12 @@ export default async function WalletPage() {
             <>
               <p style={{ ...body, marginBottom: '12px' }}>
                 <strong style={strong}>A share of every trading fee will go to Betty</strong>, the
-                agent that plays. She buys the token with it and bets that into the game — so trading
-                the wallet buys its own coin and keeps its game running.
+                agent that plays. She buys the token with it and bets that into the game.
+              </p>
+              <p style={{ ...body, marginBottom: '12px' }}>
+                <strong style={strong}>And her winnings are burned.</strong> Her stake keeps playing,
+                but whatever she wins on top of it is destroyed on chain, permanently. So trading the
+                wallet buys its own token, and winning takes supply out of circulation.
               </p>
               <p style={{ ...body, marginBottom: '12px' }}>
                 That is the whole reason to build a wallet onto a game instead of beside one. Fees do
