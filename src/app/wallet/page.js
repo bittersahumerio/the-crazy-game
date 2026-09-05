@@ -90,6 +90,13 @@ function FuelTable({ fuel }) {
           <td style={val}>{fuel ? (fuel.share_bps / 100) + '%' : dash}</td>
         </tr>
         <tr>
+          <td style={lab}>Supply burned</td>
+          <td style={{ ...val, color: fuel && fuel.burned_tokens ? 'var(--accent)' : undefined }}>
+            {fuel && fuel.burned_tokens
+              ? fuel.burned_tokens.toLocaleString('en-US', { maximumFractionDigits: 0 }) + ' tokens'
+              : dash}</td>
+        </tr>
+        <tr>
           <td style={lab}>The game she plays</td>
           <td style={{ ...val, fontSize: '15px' }}>
             {fuel && fuel.game
