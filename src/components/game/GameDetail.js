@@ -99,7 +99,7 @@ export default function GameDetail({ gameId, embedded = false, chat = false }) {
   // Without an onError the detail page just rendered a broken image box and the placeholder never appeared.
   const [imgFailed, setImgFailed] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
-  const { connected, publicKey } = useWallet();
+  const { connected, publicKey, wallet } = useWallet();
   const { connection } = useConnection();
   const { paused: platformPaused } = usePlatformStatus();
   const anchorWallet = useAnchorWallet();
@@ -291,6 +291,57 @@ if (wallets.length > 0) {
   const liveJackpot = Math.max(0, (parseInt(game.pool_balance) - parseInt(game.reserved_balance)) / DEC);
   const jackpot = (game.jackpot_claimed && claimedJackpot != null) ? claimedJackpot / DEC : liveJackpot;
 
+  // Ship the diagnostics we already collect to the server instead of only console.error.
+  // WHY: on 2026-08-30 bets failed and the ONLY record of why lived in the user's browser
+  // console - server logs were clean, nginx logged 200 (a JSON-RPC error IS an HTTP 200),
+  // nothing reached the chain and nothing escrowed. We could eliminate causes but never find
+  // one. Fire-and-forget and fully swallowed: reporting must never add a failure mode to betting.
+  // ⛔ A USER CANCELLING IS NOT AN ERROR. It arrives as WalletSignTransactionError with
+  // {"error":{"code":"-1","description":"User rejected"}} — no message field to match on, so it
+  // sailed past the friendly-error mapping and into the sink. That matters because this table is
+  // the signal for real send failures and the canary pages on it: on 2026-09-01 a plain wallet
+  // cancellation sat in there looking exactly like an incident.
+  // ⚠️ Match on the RAW payload, not e.message — the reason is nested and the message is just the
+  // adapter's class name.
+  function userRejected(e) {
+    const blob = (() => {
+      try { return (JSON.stringify(e) + ' ' + String((e && e.message) || '')).toLowerCase(); }
+      catch { return String((e && e.message) || '').toLowerCase(); }
+    })();
+    return blob.includes('user rejected')
+        || blob.includes('user denied')
+        || blob.includes('request rejected')
+        || blob.includes('transaction cancelled');
+  }
+
+  function reportError(kind, e) {
+    if (userRejected(e)) return;   // they changed their mind; nothing failed
+    try {
+      const safe = (fn) => { try { return fn(); } catch { return null; } };
+      fetch(API_URL + '/api/client-error', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          kind,
+          game_number: safe(() => game && game.game_number) || null,
+          wallet: safe(() => publicKey && publicKey.toString()) || null,
+          message: String((e && e.message) || e || '').slice(0, 2000),
+          detail: {
+            name: safe(() => e && e.name),
+            code: safe(() => e && e.code),
+            logs: safe(() => (e && (e.logs || e.transactionLogs)) || null),
+            keys: safe(() => Object.keys(e || {})),
+            raw: safe(() => JSON.stringify(e)) || String(e),
+            wallet_name: safe(() => wallet && wallet.adapter && wallet.adapter.name),
+            path: safe(() => window.location.pathname),
+            ua: safe(() => navigator.userAgent),
+          },
+        }),
+      }).catch(() => {});
+    } catch { /* reporting is best-effort, never rethrow */ }
+  }
+
   function parseError(e) {
   const str = JSON.stringify(e) || '';
   const msg = (e.message || e.transactionMessage || e.toString() || str).toLowerCase();
@@ -423,6 +474,7 @@ if (wallets.length > 0) {
       console.error('ERROR STRING:', String(e));
       console.error('ERROR MESSAGE:', e?.message);
       console.error('ERROR LOGS:', e?.logs);
+  reportError('bet', e);
   toast.error(parseError(e));
 } finally {
       setBetLoading(false);
@@ -476,6 +528,7 @@ async function handleWithdraw(bet) {
     fetchGame();
   } catch (e) {
   console.error(e);
+  reportError('withdraw', e);
   toast.error(parseError(e));
 } finally {
     setBetLoading(false);
@@ -515,6 +568,7 @@ async function handleWithdraw(bet) {
       fetchGame();
     } catch (e) {
       console.error(e);
+      reportError('claim', e);
       toast.error(parseError(e));
     } finally {
       setBetLoading(false);
@@ -562,6 +616,7 @@ async function handleWithdraw(bet) {
       fetchGame();
     } catch (e) {
   console.error(e);
+  reportError('claim', e);
   toast.error(parseError(e));
 }
      finally {
@@ -603,6 +658,7 @@ async function handleWithdraw(bet) {
       fetchGame();
     } catch (e) {
       console.error(e);
+      reportError('other', e);
       toast.error(parseError(e));
     } finally {
       setBetLoading(false);
