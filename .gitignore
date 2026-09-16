@@ -32,4 +32,11 @@ id.json
 # Local pre-edit snapshots — the commit IS the backup.
 *.pre-*
 *.v9-backup
+.bnb-backups/
+
+# Local pre-edit snapshots. These are working files, not history — the commit IS the
+# backup. Keeping them out so a sync commit does not bury the real change in noise.
+*.bak*
+*.pre-*
+*.v9-backup
 *.v10*

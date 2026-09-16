@@ -276,3 +276,15 @@ html { transition: background-color 0.2s ease; }
   color: var(--accent);
   font-weight: 700;
 }
+
+/* === NAVBAR ROW (Navbar.js) ===
+   The chain switcher (SOL · BNB · ARC, 2026-09-16) costs ~90px, and at 1280px the row had 4px to spare.
+   Between the desktop breakpoint and 1440px the space comes back from the gaps and the NEWS/BETS labels
+   (their icons stay); from 1440px up the row is exactly what it was. */
+.nav-row { gap: clamp(10px, 1vw, 32px); }
+/* Squeezed, the Solana adapter's label broke onto two lines inside its 40px button. */
+.nav-row .wallet-adapter-button { white-space: nowrap !important; }
+@media (max-width: 1439px) {
+  .nav-row { gap: 6px; }
+  .nav-social-label { display: none; }
+}

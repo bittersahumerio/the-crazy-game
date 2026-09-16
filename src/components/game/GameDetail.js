@@ -16,6 +16,7 @@ import { getAssociatedTokenAddress, createAssociatedTokenAccountIdempotentInstru
 import { BN } from '@coral-xyz/anchor';
 import { getProgram, getGameVaultPda, getBetPda, getEscrowPda, generateBetSeed, getTokenInfo, CONFIG_PDA, OPERATOR_TREASURY, INSANITY_BET_FEE_LAMPORTS, getHostFeeVaultPda } from '@/lib/program';
 import toast from 'react-hot-toast';
+import { walletBotLink } from '@/lib/walletBot';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -1191,12 +1192,13 @@ async function handleWithdraw(bet) {
                   <span style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--accent)' }}>{`${game.token_mint.slice(0, 4)}…${game.token_mint.slice(-4)}`} ⧉</span>
                 </div>
               )}
-              {/* [buy-in] Real-token games only (not SOL, not USDC — both are trivially held): the token's Jupiter page (price/liquidity/warnings + a buy widget preset to Sell SOL -> Buy token), no ref. */}
+              {/* [buy-in] Real-token games only (not SOL, not USDC — both are trivially held). Was the token's Jupiter page;
+                  now this game in our wallet bot, which buys the coin and bets it in one tap (operator, 2026-09-16). */}
               {!isWsolGame && game.token_mint && game.token_mint !== 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' && SYM && (
-                <a href={`https://jup.ag/tokens/${game.token_mint}`} target="_blank" rel="noopener noreferrer"
+                <a href={walletBotLink(`game_${String(game.game_number).padStart(4, '0')}`)} target="_blank" rel="noopener noreferrer"
                   style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', fontSize: '13px', textDecoration: 'none', borderTop: '1px solid var(--border)' }}>
                   <span style={{ color: 'var(--text-muted)', letterSpacing: '0.05em', fontSize: '11px' }}>NEED {SYM}?</span>
-                  <span style={{ color: 'var(--accent)', fontSize: '12px', fontWeight: '600' }}>GET {SYM} ON JUPITER →</span>
+                  <span style={{ color: 'var(--accent)', fontSize: '12px', fontWeight: '600' }}>BET WITH SOL IN OUR WALLET →</span>
                 </a>
               )}
 

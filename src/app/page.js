@@ -1,16 +1,16 @@
 'use client';
 import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { captureRef } from '@/lib/referralRef';
 
 function HomeInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
   useEffect(() => {
-    const ref = searchParams.get('ref');
-    if (ref) {
-      localStorage.setItem('referral_code', ref);
-    }
+    // Into the slot its format belongs to, first link wins (lib/referralRef.js). This overwrote Solana's slot
+    // with any ref, an 0x one included.
+    captureRef(searchParams.get('ref'));
     router.replace('/games');
   }, []);
 
