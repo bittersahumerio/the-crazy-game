@@ -931,7 +931,7 @@ export default function LaunchPage() {
               <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px', lineHeight: 1.7 }}>
                 {form.winningsPolicy === 'burn' && 'Winnings are burned. If the bot wins the whole jackpot, your initial deposit is returned to you and only the rest is burned.'}
                 {form.winningsPolicy === 'pay_host' && 'All of the bot’s winnings come to your wallet, including the full jackpot if it wins. Nothing is burned.'}
-                {form.winningsPolicy === 'reinvest' && 'Winnings stay with the bot as betting fuel instead of being burned or paid out, so it keeps playing longer. On a jackpot win your deposit is returned and the rest is burned.'}
+                {form.winningsPolicy === 'reinvest' && 'Winnings stay with the bot as betting fuel instead of being burned or paid out, so it keeps playing longer. If it wins the jackpot, all of it comes to your wallet.'}
               </div>
             </div>
 
