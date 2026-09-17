@@ -116,10 +116,29 @@ export const CHAINS = {
     salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
     explorer: 'https://arc-scan.org',
     home: '/arc',
+    // ⭐ OFFERED ON THE CREATE PAGE WHETHER OR NOT THEY HAVE HOSTED A GAME YET (operator, 2026-09-17: "add Tolly").
+    //    TOLLY has a TOLLY/USDC pool at the 1% tier, so a game's fees in it can be sold like any other coin's.
+    featured: ['0xbc43ce8dec648ea298c4275559b81d6261c90b67'],
   },
 };
 
 export const chainOf = (key) => CHAINS[key] || CHAINS.bsc;
+
+// ⭐ STAGING SHOWS WHAT PRODUCTION HIDES. NEXT_PUBLIC_STAGING=1 on staging only: the mainnet warning banner, and the
+//    [TEST] games and the coins that only ever hosted them. Production leaves it unset.
+export const STAGING = process.env.NEXT_PUBLIC_STAGING === '1';
+const API = process.env.NEXT_PUBLIC_API_URL || '';
+
+/** A [TEST] game, by the name the ledger holds for it — Solana's rule (backend routes/games.js). */
+export const isTestName = (name) => /^\s*\[test\]/i.test(String(name || ''));
+
+/** The ledger's names for a chain's games, { [gameId]: name }. {} when the ledger cannot be reached. */
+export async function gameNames(key) {
+  try {
+    const r = await fetch(API + '/api/bnb/games/names?chain=' + encodeURIComponent(key));
+    return r.ok ? ((await r.json()).names || {}) : {};
+  } catch { return {}; }
+}
 export const chainKeys = () => Object.keys(CHAINS).filter((k) => CHAINS[k].game);
 
 const _clients = new Map();
@@ -544,31 +563,39 @@ export function symbolOf(token, key = 'bsc') {
 export async function listableTokens(owner, key = 'bsc') {
   const count = Number(await gameCount(key).catch(() => 0));
   const ids = Array.from({ length: count }, (_, i) => BigInt(i + 1));
-  const played = ids.length
-    ? await clientFor(key).multicall({ contracts: ids.map((i) => at('games', [i], key)), allowFailure: true })
-    : [];
+  const [played, names] = await Promise.all([
+    ids.length
+      ? clientFor(key).multicall({ contracts: ids.map((i) => at('games', [i], key)), allowFailure: true })
+      : [],
+    STAGING ? {} : gameNames(key),
+  ]);
   const seen = new Map();
-  for (const r of played) {
+  played.forEach((r, i) => {
     const raw = value(r);
-    if (!raw) continue;
+    if (!raw) return;
+    // ⚠️ A coin that only ever hosted [TEST] games is a test coin: production does not offer it.
+    if (!STAGING && isTestName(names[String(ids[i])])) return;
     const t = readGame(raw).token;
     if (t) seen.set(String(t).toLowerCase(), t);
-  }
-  const wrapped = chainOf(key).wrapped;
-  seen.delete(String(wrapped).toLowerCase());
-  const addrs = [wrapped, ...seen.values()];
+  });
+  const c = chainOf(key);
+  const wrapped = c.wrapped;
+  const featured = (c.featured || []).filter((a) => String(a).toLowerCase() !== String(wrapped).toLowerCase());
+  for (const a of [wrapped, ...featured]) seen.delete(String(a).toLowerCase());
+  const addrs = [wrapped, ...featured, ...seen.values()];
   const rows = await Promise.all(addrs.map(async (address) => {
     const info = await tokenInfo(address, key).catch(() => ({ address, name: '', symbol: '???', decimals: 18 }));
     const s = owner ? await spendableOf(address, owner, key).catch(() => null) : null;
     return { ...info, address, spendable: s ? s.spendable : null, isNative: isWrappedNative(address, key) };
   }));
-  // The coin stays pinned at the top; the rest fall in behind it by what the wallet actually holds,
-  // so a token you own is never below one you don't.
-  const rest = rows.slice(1).sort((a, b) => {
+  // The coin stays pinned at the top, then the chain's featured tokens; the rest fall in behind them by what
+  // the wallet actually holds, so a token you own is never below one you don't.
+  const pinned = 1 + featured.length;
+  const rest = rows.slice(pinned).sort((a, b) => {
     const x = a.spendable || 0n, y = b.spendable || 0n;
     return y > x ? 1 : y < x ? -1 : 0;
   });
-  return [rows[0], ...rest];
+  return [...rows.slice(0, pinned), ...rest];
 }
 
 /**

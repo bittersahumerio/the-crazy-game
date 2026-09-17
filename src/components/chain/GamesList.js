@@ -19,7 +19,7 @@ import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import TypeBadge, { timerBadgeKind, modeBadgeKind } from '@/components/TypeBadge';
 import HowToPlay from '@/components/HowToPlay';
-import { loadGames, fmt, pct, phaseOf, symbolOf, shortAddr, chainOf } from '@/lib/bnbGame';
+import { loadGames, fmt, pct, phaseOf, symbolOf, shortAddr, chainOf, STAGING, isTestName } from '@/lib/bnbGame';
 import { CoinTile, Addr, PHASE_COLOR } from '@/components/bnb/ui';
 
 const API = process.env.NEXT_PUBLIC_API_URL || '';
@@ -47,12 +47,14 @@ const tile = {
 };
 
 /**
- * ⚠️ ON EVERY PAGE, NOT JUST THE FIRST. These pages live on STAGING and talk to MAINNET — there is
- * no testnet deployment of either chain — so every button spends real money on a hostname whose
- * whole convention is that nothing does. People arrive on deep links, so a warning shown once on
- * the list would be missed by exactly the person who needed it.
+ * ⚠️ ON EVERY PAGE, NOT JUST THE FIRST — ON STAGING. Staging talks to MAINNET (there is no testnet deployment of
+ * either chain), so every button spends real money on a hostname whose whole convention is that nothing does.
+ * People arrive on deep links, so a warning shown once on the list would be missed by exactly the person who
+ * needed it. ⛔ Production shows nothing: real money is simply what the site is (operator, 2026-09-17: "Do we
+ * really need that plack?").
  */
 export function ChainBanner({ chain = 'bsc' }) {
+  if (!STAGING) return null;
   const c = chainOf(chain);
   return (
     <div style={{
@@ -82,7 +84,9 @@ export default function GamesList({ chain = 'bsc' }) {
   //    every settled game and a number for every name. `?chain=` resolves through the backend's
   //    allowlist, so the list can only ever ask about a deployment that exists.
   const [settled, setSettled] = useState({});
-  const [names, setNames] = useState({});
+  // null until the ledger has answered once: [TEST] games are recognised by name, so the list waits for the
+  // names rather than showing a test game and then taking it away.
+  const [names, setNames] = useState(null);
 
   const refresh = useCallback(async () => {
     try { setGames(await loadGames(chain)); setError(''); }
@@ -112,7 +116,10 @@ export default function GamesList({ chain = 'bsc' }) {
   // LIVE is /games' rule: still taking bets, or about to (a launch game waiting out its window). A timer that
   // has run out is ENDED even before its jackpot is claimed, exactly as the backend counts it.
   const isLive = (g) => { const k = phaseOf(g).key; return k === 'opening' || k === 'running'; };
-  const counts = games ? { live: games.filter(isLive).length, ended: games.filter((g) => !isLive(g)).length } : null;
+  // ⛔ [TEST] GAMES ARE STAGING'S, as on Solana: real games with real money, but not the product's (operator,
+  //    2026-09-17: "test games are still visible in ended games"). Still reachable by their own URL.
+  const listed = games && names !== null ? games.filter((g) => STAGING || !isTestName(names[String(g.id)])) : null;
+  const counts = listed ? { live: listed.filter(isLive).length, ended: listed.filter((g) => !isLive(g)).length } : null;
   // ⚠️ The pot in WHOLE COINS, so an 18-decimal coin and a 6-decimal one compare by amount rather than by raw
   //    units. A settled game compares by what it paid (the ledger's figure), not by its now-empty pool.
   const potOf = (g) => {
@@ -120,7 +127,7 @@ export default function GamesList({ chain = 'bsc' }) {
     const raw = phaseOf(g).key === 'finished' ? (fin ? BigInt(fin.final_jackpot) : 0n) : BigInt(g.jackpot || 0n);
     return Number(raw) / 10 ** Number(g.token.decimals || 18);
   };
-  const shown = games ? games.filter((g) => (tab === 'live' ? isLive(g) : !isLive(g))).sort((a, b) => {
+  const shown = listed ? listed.filter((g) => (tab === 'live' ? isLive(g) : !isLive(g))).sort((a, b) => {
     if (sort === 'pool') return potOf(b) - potOf(a);
     // ENDING SOON: the nearest clock first while games run; once they have ended, the most recent first.
     if (sort === 'ending') return tab === 'live' ? Number(a.timerEnd) - Number(b.timerEnd) : Number(b.timerEnd) - Number(a.timerEnd);
@@ -168,7 +175,7 @@ export default function GamesList({ chain = 'bsc' }) {
           <p style={{ color: 'var(--accent-red)' }}>No contract is configured for {c.label}, so there is nothing to read.</p>
         ) : error ? (
           <p style={{ color: 'var(--accent-red)' }}>{error}</p>
-        ) : games === null ? (
+        ) : shown === null ? (
           <div style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '80px' }}>LOADING...</div>
         ) : shown.length === 0 ? (
           <div style={{ border: '1px solid var(--border)', padding: '80px 24px', textAlign: 'center', color: 'var(--text-secondary)' }}>

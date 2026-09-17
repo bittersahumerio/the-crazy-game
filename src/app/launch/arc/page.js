@@ -1,6 +1,6 @@
 'use client';
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-// /launch/arc — STAGING. Launch a coin on TOLLY (Arc) and start its game, in ONE sequence.
+// /launch/arc — Launch a coin on TOLLY (Arc) and start its game, in ONE sequence.
 //
 //   form (coin + bot + game)  →  launch  →  fees to the router, bot funded  →  4% tier  →  game  →  done
 //
@@ -35,7 +35,7 @@ import { CopyAddr } from '@/components/bnb/ui';
 import { useEvmWallet } from '@/lib/evmWallet';
 import {
   chainOf, clientFor, fmt, balanceOfToken, gasReserveFor, tokenInfo, openDelayOf,
-  approve, createGame, gameCount, allowanceOf, ABI, salvadorBandsOf,
+  approve, createGame, gameCount, allowanceOf, ABI, salvadorBandsOf, STAGING,
 } from '@/lib/bnbGame';
 import {
   TOLLY, parseUsdc, predictToken, padAllowance, approvePad, launchToken, antiSnipeDeadline,
@@ -783,10 +783,13 @@ export default function LaunchArcPage() {
     <>
       <Navbar />
       <main style={{ maxWidth: '900px', margin: '0 auto', padding: '40px 24px' }}>
-        <div style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', padding: '10px 14px', marginBottom: '20px', fontSize: '12px', color: 'var(--text-secondary)' }}>
-          <strong style={{ color: 'var(--accent)' }}>ARC MAINNET.</strong> Real funds. Coins launch on TOLLY —{' '}
-          <a href={c.explorer + '/address/' + TOLLY.pad} target="_blank" rel="noreferrer" style={{ ...link, fontFamily: 'monospace' }}>pad {TOLLY.pad.slice(0, 6)}…{TOLLY.pad.slice(-4)}</a>
-        </div>
+        {/* The same staging-only warning as the games pages' ChainBanner: production shows no plaque. */}
+        {STAGING ? (
+          <div style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', padding: '10px 14px', marginBottom: '20px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+            <strong style={{ color: 'var(--accent)' }}>ARC MAINNET.</strong> Real funds. Coins launch on TOLLY —{' '}
+            <a href={c.explorer + '/address/' + TOLLY.pad} target="_blank" rel="noreferrer" style={{ ...link, fontFamily: 'monospace' }}>pad {TOLLY.pad.slice(0, 6)}…{TOLLY.pad.slice(-4)}</a>
+          </div>
+        ) : null}
 
         <h1 className="h-display-lg" style={{ marginBottom: '8px' }}>LAUNCH A COIN</h1>
         <p style={{ color: 'var(--text-secondary)', marginBottom: '24px', fontSize: '14px' }}>
