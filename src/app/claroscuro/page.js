@@ -66,6 +66,8 @@ export default function ClaroscuroPage() {
   const [currentWeek, setCurrentWeek] = useState(null);
   const [topupAmount, setTopupAmount] = useState('');
   const [closedWeeks, setClosedWeeks] = useState([]);
+  // AIRDROP tab: every profile's Seeds, linked EVM wallets included (backend routes/links.js airdropSnapshot).
+  const [snapshot, setSnapshot] = useState(null);
   const [expandedWeek, setExpandedWeek] = useState(null);
   const [weekEntries, setWeekEntries] = useState({});
   const [payoutBusy, setPayoutBusy] = useState(null);   // weekId of in-progress payout
@@ -137,7 +139,13 @@ export default function ClaroscuroPage() {
         setCurrentWeek(d.week);
         setClosedWeeks(cw.weeks || []);
       } else if (t === 'AIRDROP') {
-        const d = await adminFetch('/airdrop/multipliers'); setMultipliers(d.multipliers);
+        // The snapshot has its own catch: a slow EVM ledger must not cost the multipliers table.
+        const [d, snap] = await Promise.all([
+          adminFetch('/airdrop/multipliers'),
+          adminFetch('/airdrop/snapshot').catch((e) => ({ error: String(e.message || e).slice(0, 200) })),
+        ]);
+        setMultipliers(d.multipliers);
+        setSnapshot(snap);
       } else if (t === 'MODERATION') {
         const d = await adminFetch('/banned-users'); setBannedUsers(d.banned_users);
       } else if (t === 'MODERATORS') {
@@ -723,6 +731,7 @@ export default function ClaroscuroPage() {
 
   function renderAirdrop() {
     return (
+      <>
       <div style={s.card}>
         <div style={s.cardTitle}>MULTIPLIERS</div>
         <table style={s.table}>
@@ -743,6 +752,57 @@ export default function ClaroscuroPage() {
           <input style={s.input} type="date" value={newMult.date_from} onChange={e => setNewMult({ ...newMult, date_from: e.target.value })} />
           <input style={s.input} type="date" value={newMult.date_to} onChange={e => setNewMult({ ...newMult, date_to: e.target.value })} />
           <button style={{ ...s.btn(), flexShrink: 0 }} onClick={async () => { await adminFetch('/airdrop/multipliers', { method: 'POST', body: JSON.stringify(newMult) }); setNewMult({ multiplier: '', date_from: '', date_to: '' }); loadTab('AIRDROP'); }}>ADD</button>
+        </div>
+      </div>
+      {renderSnapshot()}
+      </>
+    );
+  }
+
+  // ⭐ THE AIRDROP AS IT STANDS: Seeds per profile, the total a player sees on their own profile (Solana Seeds plus
+  //    their linked EVM wallets'). An EVM wallet linked to no profile is its own row: real Seeds with no Solana
+  //    address to land on yet. Referral Seeds sit beside the total, not in it, like the player's own figure.
+  function renderSnapshot() {
+    const n = (v) => Number(v || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const short = (w) => (w.length > 14 ? `${w.slice(0, 6)}…${w.slice(-4)}` : w);
+    const explorer = (w) => (w.startsWith('0x') ? `https://arc-scan.org/address/${w}` : `https://solscan.io/account/${w}`);
+    if (!snapshot) return <div style={s.card}><div style={s.cardTitle}>SNAPSHOT PREVIEW</div>Loading…</div>;
+    if (snapshot.error) return <div style={s.card}><div style={s.cardTitle}>SNAPSHOT PREVIEW</div><span style={{ color: 'var(--accent-red)' }}>{snapshot.error}</span></div>;
+    const t = snapshot.totals;
+    const share = (v) => (t.seeds > 0 ? ` (${((v / t.seeds) * 100).toFixed(1)}%)` : '');
+    return (
+      <div style={s.card}>
+        <div style={s.cardTitle}>SNAPSHOT PREVIEW</div>
+        <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '14px', lineHeight: 1.6 }}>
+          {t.holders} holders · {n(t.seeds)} Seeds: {n(t.solana)} from Solana, {n(t.evm)} from EVM wallets{share(t.evm)}
+          {t.unlinkedEvm > 0 ? <>, of which <strong style={{ color: 'var(--text-primary)' }}>{n(t.unlinkedEvm)} sit on EVM wallets linked to no profile</strong></> : null}
+          . Referral Seeds, not in the total: {n(t.referralSeeds)}.
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={s.table}>
+            <thead><tr>
+              <th style={s.th}>#</th><th style={s.th}>PROFILE</th><th style={s.th}>SEEDS</th><th style={s.th}>SOLANA</th>
+              <th style={s.th}>EVM</th><th style={s.th}>REFERRAL SEEDS</th>
+            </tr></thead>
+            <tbody>
+              {snapshot.rows.map((r, i) => (
+                <tr key={r.wallet}>
+                  <td style={s.td}>{i + 1}</td>
+                  <td style={s.td}>
+                    <a href={explorer(r.wallet)} target="_blank" rel="noreferrer" style={{ color: 'var(--text-primary)' }}>
+                      {r.username || short(r.wallet)}
+                    </a>
+                    {r.unlinked ? <span style={{ marginLeft: '8px', fontSize: '10px', color: 'var(--accent-red)', letterSpacing: '0.08em' }}>NOT LINKED</span> : null}
+                    {r.linked.length ? <span style={{ marginLeft: '8px', fontSize: '11px', color: 'var(--text-muted)' }}>+{r.linked.length} EVM</span> : null}
+                  </td>
+                  <td style={{ ...s.td, fontVariantNumeric: 'tabular-nums' }}>{n(r.seeds)}</td>
+                  <td style={{ ...s.td, fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary)' }}>{n(r.solana)}</td>
+                  <td style={{ ...s.td, fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary)' }}>{n(r.evm)}</td>
+                  <td style={{ ...s.td, fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary)' }}>{n(r.referralSeeds)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
     );
