@@ -59,7 +59,7 @@ export function ChainBanner({ chain = 'bsc' }) {
       background: 'var(--status-warn-bg)', border: '1px solid var(--status-warn-fg)',
       padding: '10px 14px', marginBottom: '18px', fontSize: '12px', color: 'var(--status-warn-fg)',
     }}>
-      <strong>{c.label.toUpperCase()} MAINNET.</strong> Real funds, on a staging host. Contract{' '}
+      <strong>{c.label.toUpperCase()} MAINNET.</strong> Real funds. Contract{' '}
       <a href={c.explorer + '/address/' + c.game} target="_blank" rel="noreferrer"
          style={{ color: 'inherit', textDecoration: 'underline' }}>
         {shortAddr(c.game)}

@@ -784,7 +784,7 @@ export default function LaunchArcPage() {
       <Navbar />
       <main style={{ maxWidth: '900px', margin: '0 auto', padding: '40px 24px' }}>
         <div style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', padding: '10px 14px', marginBottom: '20px', fontSize: '12px', color: 'var(--text-secondary)' }}>
-          <strong style={{ color: 'var(--accent)' }}>ARC MAINNET.</strong> Real funds, on a staging host. Coins launch on TOLLY —{' '}
+          <strong style={{ color: 'var(--accent)' }}>ARC MAINNET.</strong> Real funds. Coins launch on TOLLY —{' '}
           <a href={c.explorer + '/address/' + TOLLY.pad} target="_blank" rel="noreferrer" style={{ ...link, fontFamily: 'monospace' }}>pad {TOLLY.pad.slice(0, 6)}…{TOLLY.pad.slice(-4)}</a>
         </div>
 
