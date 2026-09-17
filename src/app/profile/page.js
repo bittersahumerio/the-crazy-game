@@ -12,6 +12,8 @@ import Navbar from '@/components/Navbar';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { getTokenInfo, getProgram, getBetPda, getEscrowPda, getHostFeeVaultPda, PROGRAM_ID, WSOL_MINT } from '@/lib/program';
+import LinkedWallets, { EvmOnlyProfile } from '@/components/LinkedWallets';
+import { useEvmWallet } from '@/lib/evmWallet';
 
 const WalletMultiButton = dynamic(
   () => import('@solana/wallet-adapter-react-ui').then(m => m.WalletMultiButton),
@@ -67,6 +69,10 @@ export default function ProfilePage() {
   const [socialsStatus, setSocialsStatus] = useState(null);
   const [socialsLoading, setSocialsLoading] = useState(false);
   const [seeds, setSeeds] = useState(0);
+  // The part of `seeds` earned by EVM wallets linked to this profile (components/LinkedWallets).
+  const [seedsEvm, setSeedsEvm] = useState(0);
+  // An EVM wallet connected from the Arc navbar. Without a Solana wallet the page shows that wallet instead.
+  const evm = useEvmWallet('arc');
   const [scovilles, setScovilles] = useState(0);
   const [heatRank, setHeatRank] = useState(null);
   const [tokenInfoByMint, setTokenInfoByMint] = useState({});
@@ -249,6 +255,7 @@ export default function ProfilePage() {
       setReferralData(referralJson);
       const scovillesData = await scovillesRes.json();
       setSeeds(seedsData.seeds || 0);
+      setSeedsEvm(seedsData.evm || 0);
       setScovilles(scovillesData.scovilles || 0);
       setHeatRank(scovillesData.rank || null);
       const winsData = await winsRes.json();
@@ -592,6 +599,16 @@ export default function ProfilePage() {
   const now = Math.floor(Date.now() / 1000);
 
   if (!connected) {
+    // ⭐ THE ARC NAVBAR'S PROFILE: an EVM wallet and no Solana wallet. Profiles belong to Solana wallets, so this
+    //    shows the EVM wallet's own figures and the profile it is linked to, or how to link it.
+    if (evm.account) {
+      return (
+        <>
+          <Navbar />
+          <EvmOnlyProfile evm={evm} solanaButton={<WalletMultiButton />} />
+        </>
+      );
+    }
     return (
       <>
         <Navbar />
@@ -645,12 +662,14 @@ export default function ProfilePage() {
           <StatBox
             label="SEEDS 🌱"
             value={formatPoints(seeds)}
-            sublabel="LIFETIME · FUTURE AIRDROP"
+            sublabel={seedsEvm > 0 ? `INCLUDES ${formatPoints(seedsEvm)} FROM LINKED WALLETS` : 'LIFETIME · FUTURE AIRDROP'}
           />
         </div>
         <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '32px' }}>
           You earn Heat and Seeds from the fees you pay in any token (Heat from the SOL value of your fees, Seeds from the USD value).
         </div>
+
+        <LinkedWallets solana={publicKey.toString()} signMessage={signMessage} onLinked={fetchPoints} />
 
         {/* Username + Socials */}
         <div className="grid-2-stack" style={{ gap: '24px', marginBottom: '32px' }}>

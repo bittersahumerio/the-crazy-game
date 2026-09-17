@@ -70,13 +70,15 @@ const LADDER = [
 export default function AirdropPage() {
   const { connected, publicKey } = useWallet();
   const [seeds, setSeeds] = useState(null);
+  // The part earned by EVM wallets linked to this profile (backend routes/links.js).
+  const [seedsEvm, setSeedsEvm] = useState(0);
 
   useEffect(() => {
-    if (!connected || !publicKey) { setSeeds(null); return; }
+    if (!connected || !publicKey) { setSeeds(null); setSeedsEvm(0); return; }
     let cancelled = false;
     fetch(`${API_URL}/api/users/${publicKey.toBase58()}/seeds`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (!cancelled && j) setSeeds(Number(j.seeds) || 0); })
+      .then((j) => { if (!cancelled && j) { setSeeds(Number(j.seeds) || 0); setSeedsEvm(Number(j.evm) || 0); } })
       .catch(() => { /* the block just shows a dash — never block the page on it */ });
     return () => { cancelled = true; };
   }, [connected, publicKey]);
@@ -226,11 +228,20 @@ export default function AirdropPage() {
                 {seeds == null ? '—' : seeds.toLocaleString('en-US', { maximumFractionDigits: 2 })}
               </div>
               <div style={{ ...label, marginTop: '4px' }}>SEEDS EARNED</div>
+              {seedsEvm > 0 && (
+                <p style={{ ...body, marginTop: '10px' }}>
+                  Includes {seedsEvm.toLocaleString('en-US', { maximumFractionDigits: 2 })} from your linked EVM wallets.
+                </p>
+              )}
               {seeds === 0 && (
                 <p style={{ ...body, marginTop: '14px' }}>
                   None yet — they start the first time you pay a fee.
                 </p>
               )}
+              <p style={{ ...body, fontSize: '12.5px', marginTop: '14px', color: 'var(--text-muted)' }}>
+                Playing on Arc with an EVM wallet? Link it on your{' '}
+                <a href="/profile" style={{ color: 'var(--accent)' }}>profile</a> and its Seeds count here too.
+              </p>
             </>
           )}
         </div>
