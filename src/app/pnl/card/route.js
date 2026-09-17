@@ -36,6 +36,15 @@ const num = (v) => {
 // SOL amounts: enough places to be honest about small positions, not so many they stop being read.
 const sol = (n) => (Math.abs(n) >= 100 ? n.toFixed(2) : Math.abs(n) >= 1 ? n.toFixed(3) : n.toFixed(4));
 
+// ⭐ THE POSITION'S OWN MONEY. A wallet-bot position on Arc is in USDC and on BSC in BNB, and a card that printed
+//    either as "SOL" would be wrong by a whole currency. Allowlisted, because this text is drawn on an image
+//    anyone can request: USDC prints as dollars ($1.89), the others keep their unit. Absent means SOL, so every
+//    card link already shared keeps rendering exactly as it did.
+const CURRENCIES = new Set(['SOL', 'USDC', 'BNB']);
+const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN' };
+// Cents for anything from a cent up (and for nothing at all: "$0.00", not "$0.0000"); four places below a cent.
+const dollars = (n) => { const a = Math.abs(n); return '$' + (a === 0 || a >= 0.01 ? a.toFixed(2) : a.toFixed(4)); };
+
 // ⚠️ The multiple is set in very large type, so its LENGTH is a layout constraint, not just a
 // formatting preference. Satori does not wrap a flex row - it overflows - so a 100x return printed
 // as "142.86x" would push the card apart. Precision drops as the number grows, which is also how
@@ -62,6 +71,12 @@ export async function GET(req) {
   const ref = (q.get('ref') || '').slice(0, 24).replace(/[^A-Za-z0-9_-]/g, '');
   // A position that contains won tokens has no honest cost basis, so it never shows a multiple.
   const hasWon = q.get('won') === '1';
+  const curRaw = String(q.get('cur') || 'SOL').toUpperCase();
+  const cur = CURRENCIES.has(curRaw) ? curRaw : 'SOL';
+  const usd = cur === 'USDC';
+  const chainLabel = CHAIN_LABELS[String(q.get('chain') || '').toLowerCase()] || null;
+  // An amount with its unit, unsigned: "$0.50" or "0.0042 BNB".
+  const money = (n) => (usd ? dollars(n) : sol(n) + ' ' + cur);
 
   const pl = received + holding - spent;
   const up = pl >= 0;
@@ -91,6 +106,11 @@ export async function GET(req) {
               border: `1px solid ${colour}`, borderRadius: 10,
               fontSize: 40, fontFamily: 'Bebas', color: colour, letterSpacing: '0.04em',
             }}>{sym}</div>
+            {chainLabel && (
+              <div style={{ display: 'flex', marginLeft: 16, fontSize: 26, color: DIM, fontFamily: 'Bebas', letterSpacing: '0.1em' }}>
+                {chainLabel}
+              </div>
+            )}
             {hasWon && (
               <div style={{ display: 'flex', marginLeft: 16, fontSize: 22, color: DIM, fontFamily: 'Body' }}>
                 includes tokens won in a game
@@ -115,9 +135,9 @@ export async function GET(req) {
             </div>
             <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 4 }}>
               <div style={{ display: 'flex', fontSize: 108, lineHeight: 1, color: colour, fontFamily: 'Bebas' }}>
-                {(up ? '+' : '') + sol(pl)}
+                {usd ? (up ? '+' : '-') + dollars(pl) : (up ? '+' : '') + sol(pl)}
               </div>
-              <div style={{ display: 'flex', fontSize: 44, color: colour, fontFamily: 'Bebas', marginLeft: 14 }}>SOL</div>
+              {!usd && <div style={{ display: 'flex', fontSize: 44, color: colour, fontFamily: 'Bebas', marginLeft: 14 }}>{cur}</div>}
             </div>
           </div>
 
@@ -137,14 +157,14 @@ export async function GET(req) {
 
         {/* the working, so the headline is checkable */}
         <div style={{ display: 'flex', gap: 24, padding: '24px 28px', background: CARD, borderRadius: 14, border: '1px solid #222' }}>
-          {stat('PUT IN', sol(spent) + ' SOL')}
-          {stat('TOOK OUT', sol(received) + ' SOL')}
-          {stat('STILL HOLDING', sol(holding) + ' SOL')}
+          {stat('PUT IN', money(spent))}
+          {stat('TOOK OUT', money(received))}
+          {stat('STILL HOLDING', money(holding))}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 22 }}>
           <div style={{ display: 'flex', fontSize: 24, color: DIM }}>
-            {ref ? `t.me/tcgwalletbot?start=${ref}` : 't.me/tcgwalletbot'}
+            {ref ? `t.me/tcgwalletbot?start=ref_${ref}` : 't.me/tcgwalletbot'}
           </div>
           <div style={{ display: 'flex', fontSize: 24, color: DIM, letterSpacing: '0.08em' }}>thecrazygame.fun</div>
         </div>
