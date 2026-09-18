@@ -13,6 +13,9 @@ async function loadFont(filename) {
 
 export default async function Image() {
   const bebas = await loadFont('BebasNeue-Regular.ttf');
+  // The hourglass mark (2026-09): read from public/, since the card is drawn on the server.
+  const mark = 'data:image/png;base64,' +
+    (await fs.readFile(path.join(process.cwd(), 'public', 'brand', 'tcg-mark-512.png'))).toString('base64');
 
   const ACCENT = '#00ff88';
   const BG = '#0a0a0a';
@@ -39,6 +42,7 @@ export default async function Image() {
           background: BG,
           display: 'flex',
           fontFamily: 'sans-serif',
+          position: 'relative',
         }}
       >
         <div style={{ width: 12, height: '100%', background: ACCENT }} />
@@ -66,14 +70,16 @@ export default async function Image() {
             <div
               style={{
                 fontFamily: 'Bebas',
-                fontSize: 180,
+                fontSize: 150,
                 color: WHITE,
                 lineHeight: 0.95,
                 letterSpacing: '0.005em',
                 display: 'flex',
+                flexDirection: 'column',
               }}
             >
-              THE CRAZY GAME
+              <div style={{ display: 'flex' }}>THE CRAZY</div>
+              <div style={{ display: 'flex' }}>GAME</div>
             </div>
             <div
               style={{
@@ -93,6 +99,7 @@ export default async function Image() {
             <div style={pillStyle}>SOLANA</div>
           </div>
         </div>
+        <img src={mark} alt="" width={380} height={380} style={{ position: 'absolute', right: 60, top: 125 }} />
       </div>
     ),
     {
