@@ -20,7 +20,7 @@ const bebasNeue = Bebas_Neue({
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://thecrazygame.fun';
 const SITE_NAME = 'The Crazy Game';
-const SITE_DESC = 'The wildest betting game on Solana';
+const SITE_DESC = 'The wildest betting game on Solana and Arc';
 
 export const metadata = {
   metadataBase: new URL(SITE_URL),

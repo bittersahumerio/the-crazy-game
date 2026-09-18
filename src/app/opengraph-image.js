@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 export const runtime = 'nodejs';
-export const alt = 'The Crazy Game — last bettor wins on Solana';
+export const alt = 'The Crazy Game — last bettor wins on Solana and Arc';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -89,14 +89,14 @@ export default async function Image() {
                 display: 'flex',
               }}
             >
-              The wildest betting game on Solana
+              The wildest betting game on Solana and Arc
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: 20 }}>
             <div style={pillStyle}>LAST BETTOR WINS</div>
             <div style={pillStyle}>INSTANT PAYOUTS</div>
-            <div style={pillStyle}>SOLANA</div>
+            <div style={pillStyle}>SOLANA + ARC</div>
           </div>
         </div>
         <img src={mark} alt="" width={380} height={380} style={{ position: 'absolute', right: 60, top: 125 }} />
