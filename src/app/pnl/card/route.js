@@ -40,8 +40,11 @@ const sol = (n) => (Math.abs(n) >= 100 ? n.toFixed(2) : Math.abs(n) >= 1 ? n.toF
 //    either as "SOL" would be wrong by a whole currency. Allowlisted, because this text is drawn on an image
 //    anyone can request: USDC prints as dollars ($1.89), the others keep their unit. Absent means SOL, so every
 //    card link already shared keeps rendering exactly as it did.
-const CURRENCIES = new Set(['SOL', 'USDC', 'BNB']);
-const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN' };
+// ETH is the money on Robinhood Chain (2026-09-25), and its positions are small in ETH terms: a $5 trade is 0.002 ETH,
+// and a P/L on it is often below 0.0001, so ETH gets two more places below a hundredth instead of rounding to 0.0000.
+const CURRENCIES = new Set(['SOL', 'USDC', 'BNB', 'ETH']);
+const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN', robinhood: 'ON ROBINHOOD' };
+const eth = (n) => (Math.abs(n) >= 1 ? n.toFixed(3) : Math.abs(n) >= 0.01 ? n.toFixed(4) : n.toFixed(6));
 // Cents for anything from a cent up (and for nothing at all: "$0.00", not "$0.0000"); four places below a cent.
 const dollars = (n) => { const a = Math.abs(n); return '$' + (a === 0 || a >= 0.01 ? a.toFixed(2) : a.toFixed(4)); };
 
@@ -76,7 +79,7 @@ export async function GET(req) {
   const usd = cur === 'USDC';
   const chainLabel = CHAIN_LABELS[String(q.get('chain') || '').toLowerCase()] || null;
   // An amount with its unit, unsigned: "$0.50" or "0.0042 BNB".
-  const money = (n) => (usd ? dollars(n) : sol(n) + ' ' + cur);
+  const money = (n) => (usd ? dollars(n) : (cur === 'ETH' ? eth(n) : sol(n)) + ' ' + cur);
 
   const pl = received + holding - spent;
   const up = pl >= 0;
