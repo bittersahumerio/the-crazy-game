@@ -44,7 +44,9 @@ const sol = (n) => (Math.abs(n) >= 100 ? n.toFixed(2) : Math.abs(n) >= 1 ? n.toF
 // and a P/L on it is often below 0.0001, so ETH gets two more places below a hundredth instead of rounding to 0.0000.
 const CURRENCIES = new Set(['SOL', 'USDC', 'BNB', 'ETH']);
 const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN', robinhood: 'ON ROBINHOOD' };
-const eth = (n) => (Math.abs(n) >= 1 ? n.toFixed(3) : Math.abs(n) >= 0.01 ? n.toFixed(4) : n.toFixed(6));
+// Trailing zeros dropped: "0.002", not "0.002000", and a flat position is "0".
+const eth = (n) => (Math.abs(n) >= 1 ? n.toFixed(3) : Math.abs(n) >= 0.01 ? n.toFixed(4) : n.toFixed(6))
+  .replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
 // Cents for anything from a cent up (and for nothing at all: "$0.00", not "$0.0000"); four places below a cent.
 const dollars = (n) => { const a = Math.abs(n); return '$' + (a === 0 || a >= 0.01 ? a.toFixed(2) : a.toFixed(4)); };
 
@@ -138,7 +140,7 @@ export async function GET(req) {
             </div>
             <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 4 }}>
               <div style={{ display: 'flex', fontSize: 108, lineHeight: 1, color: colour, fontFamily: 'Bebas' }}>
-                {usd ? (up ? '+' : '-') + dollars(pl) : (up ? '+' : '') + sol(pl)}
+                {usd ? (up ? '+' : '-') + dollars(pl) : (up ? '+' : '') + (cur === 'ETH' ? eth(pl) : sol(pl))}
               </div>
               {!usd && <div style={{ display: 'flex', fontSize: 44, color: colour, fontFamily: 'Bebas', marginLeft: 14 }}>{cur}</div>}
             </div>
