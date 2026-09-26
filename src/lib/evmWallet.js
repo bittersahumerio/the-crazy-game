@@ -26,6 +26,7 @@ export const BSC_CHAIN_HEX = '0x38';
 const EXPECTED = {
   bsc: { id: 56, hex: '0x38', label: 'BNB Chain' },
   arc: { id: 5042, hex: '0x13b2', label: 'Arc' },
+  robinhood: { id: 4663, hex: '0x1237', label: 'Robinhood Chain' },
 };
 const expect = (key) => EXPECTED[key] || EXPECTED.bsc;
 
@@ -93,6 +94,12 @@ export function useEvmWallet(chainKey = 'bsc') {
     };
     window.addEventListener('eip6963:announceProvider', onAnnounce);
     const onPeer = (e) => {
+      // A copy of this hook that DISCONNECTED says so, and every other copy drops the same session with it.
+      if (e && e.detail && e.detail.disconnect) {
+        restored.current = false;
+        setProvider(null); setWalletName(''); setAccount(''); setChainId(null);
+        return;
+      }
       const rdns = e && e.detail && e.detail.rdns;
       const entry = [...found.values()].find((x) => x.info.rdns === rdns);
       if (!entry) return;
@@ -183,8 +190,26 @@ export function useEvmWallet(chainKey = 'bsc') {
     } catch (e) { setError(e.shortMessage || e.message || String(e)); }
   }, []);
 
+  /**
+   * ⭐ DISCONNECT, which did not exist: a visitor who connected the wrong account had no way out on our side, and
+   *    every page restored the same account again (operator, 2026-09-25). Forget the remembered wallet so nothing
+   *    restores it, drop the session in every copy of this hook, and ask the wallet to drop this site's permission
+   *    (EIP-2255 wallet_revokePermissions; MetaMask supports it), so the next Connect asks which account again.
+   *    A wallet that cannot revoke is still disconnected HERE.
+   */
+  const disconnect = useCallback(async () => {
+    const p = provider;
+    forget();
+    restored.current = false;
+    setProvider(null); setWalletName(''); setAccount(''); setChainId(null); setError('');
+    window.dispatchEvent(new CustomEvent(PEER_EVENT, { detail: { disconnect: true } }));
+    if (p) {
+      try { await p.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }); } catch (e) { /* not every wallet can */ }
+    }
+  }, [provider]);
+
   return {
-    providers, provider, account, walletName, chainId, error, connect, switchChain,
+    providers, provider, account, walletName, chainId, error, connect, switchChain, disconnect,
     // `onChain` is the honest name; `onBsc` stays as an alias so nothing that still reads it
     // breaks, but it means "on the chain this page is for" and not "on BSC".
     onChain: chainId === want.id,

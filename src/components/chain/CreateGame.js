@@ -37,6 +37,7 @@ import {
   fmt as fmtUnits, parse, chainOf, clientFor, salvadorBandsOf,
 } from '@/lib/bnbGame';
 import { coinMarket } from '@/lib/flap';
+import { acceptance, acceptedText } from '@/lib/evmAccept';
 
 // NEXT_PUBLIC_* is inlined at BUILD time; empty means same-origin, which is how staging serves the API.
 const API = process.env.NEXT_PUBLIC_API_URL || '';
@@ -117,7 +118,9 @@ export default function CreateGame({
   // A preset coin is entered like a pasted address, so the list effect below stands aside for it.
   const [customMode, setCustomMode] = useState(!!presetToken);
   const [token, setToken] = useState(null);
-  const [tokenState, setTokenState] = useState('idle'); // idle | checking | ok | bad
+  const [tokenState, setTokenState] = useState('idle'); // idle | checking | ok | bad | refused
+  // ⛔ THE EVM TOKEN GATE (lib/evmAccept): why a real token was refused, shown where its verdict would be.
+  const [refusal, setRefusal] = useState(null);
   // BNB: { tokens, priced } from the contract. undefined while reading, null if the read failed.
   const [floor, setFloor] = useState(null);
   const [priceUsd, setPriceUsd] = useState(null);
@@ -211,7 +214,12 @@ export default function CreateGame({
     if (!c.game) return;
     let live = true;
     listableTokens(account, onChain)
-      .then((list) => { if (live) setTokens(list); })
+      // ⛔ ONLY COINS THAT CAN HOST (lib/evmAccept). The list is every coin ever played here, and a game made against
+      //    the contract directly can have put any coin on it.
+      .then(async (list) => {
+        const ok = await Promise.all(list.map((t) => acceptance(t.address, onChain).then((a) => a.ok).catch(() => false)));
+        if (live) setTokens(list.filter((_, i) => ok[i]));
+      })
       .catch(() => { if (live) setTokens([]); });
     return () => { live = false; };
   }, [account]);
@@ -228,6 +236,7 @@ export default function CreateGame({
   useEffect(() => {
     const t = tokenAddr.trim();
     setErrors(e => ({ ...e, token: null }));
+    setRefusal(null);
     if (!ADDR_RE.test(t)) { setToken(null); setPriceUsd(null); setTokenState(t ? 'bad' : 'idle'); return; }
     let live = true;
     setTokenState('checking');
@@ -238,6 +247,10 @@ export default function CreateGame({
         const i = await tokenInfo(t, onChain);
         // tokenInfo falls back to '???' when symbol() fails, which is what a non-token answers.
         if (i.symbol === '???') throw new Error('not a token');
+        // ⛔ A REAL TOKEN IS NOT YET A HOSTABLE ONE (lib/evmAccept): the chain's own coin, its curated tokens, or a coin
+        //    launched on its pad. Refused here, saying what IS accepted, before a single amount is typed.
+        const a = await acceptance(t, onChain);
+        if (!a.ok) { if (live) { setToken(null); setRefusal(a.why); setTokenState('refused'); } return; }
         if (live) { setToken(i); setTokenState('ok'); }
       } catch (_) {
         if (live) { setToken(null); setTokenState('bad'); }
@@ -298,7 +311,8 @@ export default function CreateGame({
 
   function validate() {
     const e = {};
-    if (!token) e.token = tokenAddr.trim() ? `That address is not a token on ${c.label}`
+    if (!token) e.token = tokenState === 'refused' && refusal ? refusal
+      : tokenAddr.trim() ? `That address is not a token on ${c.label}`
       : customMode ? 'Paste the token address first' : 'Pick a token first';
     if (!form.name || form.name.length < 3 || form.name.length > 30)
       e.name = 'Game name must be 3-30 characters';
@@ -612,7 +626,7 @@ export default function CreateGame({
           {/* Form */}
           <div>
             <div style={fieldStyle}>
-              <label style={labelStyle}>TOKEN<Tooltip>The token this game plays in. {c.viem.nativeCurrency.symbol} and every coin already played here are on the list; anything else works too, pasted as a contract address. Any standard token does: the contract measures what actually arrives, so tokens with a transfer tax are fine.</Tooltip></label>
+              <label style={labelStyle}>TOKEN<Tooltip>The token this game plays in: {acceptedText(onChain)}. The ones already played here are on the list, and a coin launched on the pad can be pasted as its contract address. Other coins are refused, because an EVM coin&apos;s code can let its owner mint more, freeze wallets or pause transfers.</Tooltip></label>
               {/* A preset coin is fixed: no picker, no paste box — the verdict below still names it. */}
               {presetToken ? null : tokens === null ? (
                 <div style={{ color: 'var(--text-muted)', fontSize: '13px', padding: '12px 0' }}>Loading tokens…</div>
@@ -634,6 +648,14 @@ export default function CreateGame({
                   <option value="__custom__">＋ Custom token (paste address)</option>
                 </select>
               )}
+              {/* [onboarding UX, as /create] State the gate BEFORE they paste, so a refusal is never a surprise. */}
+              {customMode && !presetToken && (
+                <div style={{ marginTop: '10px', padding: '10px 12px', border: '1px solid var(--border)', background: 'var(--bg)', fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.7 }}>
+                  <div style={{ color: 'var(--text-secondary)', fontWeight: '700', marginBottom: '4px', letterSpacing: '0.05em' }}>WHAT IS ACCEPTED</div>
+                  • <b>{acceptedText(onChain)}</b><br />
+                  • Other coins are refused — an EVM coin&apos;s code can let its owner <b>mint more, freeze wallets or pause transfers</b>, and that would trap the pot
+                </div>
+              )}
               {customMode && !presetToken && (
                 <input
                   type="text"
@@ -648,6 +670,7 @@ export default function CreateGame({
               {errors.token && <div style={errorStyle}>{errors.token}</div>}
               {!errors.token && tokenState === 'checking' && <div style={hintStyle}>Checking…</div>}
               {!errors.token && customMode && tokenState === 'bad' && <div style={errorStyle}>That doesn&apos;t look like a token contract on {c.label}</div>}
+              {!errors.token && tokenState === 'refused' && refusal && <div style={errorStyle}>{refusal}</div>}
               {token && (
                 <div style={{ marginTop: '10px', padding: '12px 14px', border: '1px solid var(--accent)', background: 'var(--accent-dim)', fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
                   <div style={{ color: 'var(--accent)', fontWeight: '700' }}>✓ {sym}{token.name && !isWrappedNative(token.address, onChain) ? ` · ${token.name}` : ''}</div>

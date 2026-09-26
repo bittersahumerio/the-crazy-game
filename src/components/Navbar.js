@@ -27,12 +27,15 @@ const NAVS = {
   sol: { label: 'SOL', title: 'Solana', games: '/games', create: '/create', launch: '/launch', extra: [{ href: '/leaderboard', label: 'HEAT' }] },
   bsc: { label: 'BNB', title: 'BNB Chain', games: '/bnb', create: '/bnb/create', launch: '/launch/bnb', extra: [] },
   arc: { label: 'ARC', title: 'Arc', games: '/arc', create: '/arc/create', launch: '/launch/arc', extra: [] },
+  // Launches go through pons (/launch/robinhood, stage 1: the coin only). `launch: null` still hides the button on any
+  // chain that has none.
+  robinhood: { label: 'HOOD', title: 'Robinhood Chain', games: '/robinhood', create: '/robinhood/create', launch: '/launch/robinhood', extra: [] },
 };
 // ⭐ WHICH CHAINS THIS SITE SHOWS. NEXT_PUBLIC_CHAINS lists them ("sol,arc" in production until BSC is
 //    ported: operator, 2026-09-16, "at the start we only port arc and bnb later"). Unset shows every chain.
 //    Solana is always shown: it is where a hidden chain's visitor lands.
 const SHOWN = (process.env.NEXT_PUBLIC_CHAINS || '').split(',').map((s) => s.trim()).filter((k) => NAVS[k]);
-const CHAIN_ORDER = ['sol', 'bsc', 'arc'].filter((k) => k === 'sol' || !SHOWN.length || SHOWN.includes(k));
+const CHAIN_ORDER = ['sol', 'bsc', 'arc', 'robinhood'].filter((k) => k === 'sol' || !SHOWN.length || SHOWN.includes(k));
 const shown = (k) => (CHAIN_ORDER.includes(k) ? k : null);
 
 const SHARED_LINKS = [
@@ -69,6 +72,7 @@ const CHAIN_MEMORY = 'tcg.chain';
 /** The chain a path belongs to, or null for a shared page. */
 function chainOfPath(p) {
   if (/^\/(launch\/|win\/)?arc(\/|$)/.test(p)) return 'arc';
+  if (/^\/(launch\/|win\/)?robinhood(\/|$)/.test(p)) return 'robinhood';
   if (/^\/(launch\/|win\/)?bnb(\/|$)/.test(p)) return 'bsc';
   if (SHARED_PATHS.some((s) => p === s || p.startsWith(s + '/'))) return null;
   return 'sol';
@@ -190,11 +194,13 @@ export default function Navbar({ chain: forced }) {
           ))}
           {/* ⭐ THE LAUNCHPAD CTA, for this chain. Deliberately NOT in the links: those render muted secondary
               text, and this is the one action the whole product exists to sell. */}
+          {nav.launch ? (
           <Link href={nav.launch} style={{
             background: 'var(--accent)', color: 'var(--bg)', textDecoration: 'none',
             fontSize: '14px', fontWeight: 700, letterSpacing: '0.04em',
             padding: '9px 18px', borderRadius: '6px', whiteSpace: 'nowrap',
           }}>LAUNCH A COIN</Link>
+          ) : null}
           {SOCIAL_LINKS.map(s => (
             <a key={s.href} href={s.href} target="_blank" rel="noopener noreferrer" title={s.label} style={{ color: 'var(--text-secondary)', textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', letterSpacing: '0.05em' }}>
               <s.icon />
@@ -243,12 +249,14 @@ export default function Navbar({ chain: forced }) {
               <ThemeToggle inline />
             </div>
             {/* Same CTA on mobile, ABOVE the muted list rather than buried in it. */}
+            {nav.launch ? (
             <Link href={nav.launch} onClick={() => setDrawerOpen(false)} style={{
               background: 'var(--accent)', color: 'var(--bg)', textDecoration: 'none',
               fontSize: '15px', fontWeight: 700, letterSpacing: '0.04em',
               padding: '12px 16px', borderRadius: '6px', textAlign: 'center',
               display: 'block', marginBottom: '14px',
             }}>LAUNCH A COIN</Link>
+            ) : null}
             {links.map(l => (
               <Link key={l.href} href={l.href} onClick={() => setDrawerOpen(false)} style={l.accent ? { color: 'var(--accent)' } : undefined}>{l.label}</Link>
             ))}

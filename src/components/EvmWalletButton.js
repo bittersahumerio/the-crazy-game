@@ -62,6 +62,11 @@ export default function EvmWalletButton({ chain = 'arc', block = false }) {
               onClick={() => { navigator.clipboard.writeText(w.account).catch(() => {}); setOpen(false); }}>
               Copy address
             </button>
+            {/* Like Solana's wallet menu: the way out when the wrong account is connected. */}
+            <button type="button" role="menuitem" style={item}
+              onClick={() => { setOpen(false); w.disconnect(); }}>
+              Disconnect
+            </button>
           </div>
         ) : null}
       </div>

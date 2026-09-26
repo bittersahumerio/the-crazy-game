@@ -28,6 +28,12 @@ const KEYSTORE = process.env.BNB_BOT_KEYSTORE
 //    and will try to play anything it finds there on BSC. A separate directory is the isolation.
 const ARC_KEYSTORE = process.env.ARC_BOT_KEYSTORE
   || path.join(os.homedir(), 'crazy_game_bnb', 'indexer', 'bots-arc');
+// ⭐ ROBINHOOD IS READ-ONLY HERE. A pons coin's bot is minted by /launchpad/robinhood/prepare BEFORE the launch (it is
+//    the creator fee recipient named in it) and moved into this keystore once the coin exists — never minted here,
+//    where a key would land in rh-bot's work queue for a coin that does not exist yet. Reads are what the wallet bot's
+//    coin screen (its bot and "Fuel it") and the game page's "🤖 Betty" need.
+const ROBINHOOD_KEYSTORE = process.env.ROBINHOOD_BOT_KEYSTORE
+  || path.join(os.homedir(), 'crazy_game_bnb', 'indexer', 'bots-robinhood');
 
 // flap's Portal only ever mints addresses ending in 7777, so anything else is not a coin we could
 // have launched. Cheap, and it makes casual spam of this endpoint pointless.
@@ -49,6 +55,12 @@ const CHAINS = {
   arc: {
     dir: ARC_KEYSTORE,
     look: siblings(ARC_KEYSTORE, 'retired-arc', 'abandoned-arc'),
+    re: ARC_TOKEN_RE,
+    why: 'token must be an address',
+  },
+  robinhood: {
+    dir: null,                  // read-only: see ROBINHOOD_KEYSTORE
+    look: siblings(ROBINHOOD_KEYSTORE, 'retired-robinhood', 'abandoned-robinhood'),
     re: ARC_TOKEN_RE,
     why: 'token must be an address',
   },
@@ -83,6 +95,9 @@ export async function POST(req) {
   // Defaults to bsc so every existing caller keeps its exact behaviour, including the …7777 rule.
   const chain = chainOf(body?.chain);
   if (!chain) return Response.json({ error: 'unknown chain' }, { status: 400 });
+  if (!chain.dir) {
+    return Response.json({ error: 'a bot on this chain is minted by its launch (/launchpad/robinhood/prepare), not here' }, { status: 400 });
+  }
   if (!chain.re.test(token)) {
     return Response.json({ error: chain.why }, { status: 400 });
   }

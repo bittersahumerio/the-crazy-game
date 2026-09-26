@@ -79,6 +79,20 @@ export const arcMainnet = defineChain({
   contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
 });
 
+/**
+ * ⭐ ROBINHOOD CHAIN (4663), an Arbitrum chain whose gas is ETH. Shaped like BSC, not Arc: ETH wraps into WETH, so a
+ *    game in the chain's own coin takes plain ETH (proved on a mainnet fork, 2026-09-25). No VRF, so no Insanity.
+ * ✅ Multicall3 VERIFIED at the canonical address on Robinhood: 3,808 bytes, answers getBlockNumber (2026-09-25).
+ */
+export const robinhoodChain = defineChain({
+  id: 4663,
+  name: 'Robinhood Chain',
+  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  rpcUrls: { default: { http: ['https://rpc.mainnet.chain.robinhood.com'] } },
+  blockExplorers: { default: { name: 'Blockscout', url: 'https://robinhoodchain.blockscout.com' } },
+  contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
+});
+
 export const CHAINS = {
   bsc: {
     key: 'bsc',
@@ -119,6 +133,26 @@ export const CHAINS = {
     // ⭐ OFFERED ON THE CREATE PAGE WHETHER OR NOT THEY HAVE HOSTED A GAME YET (operator, 2026-09-17: "add Tolly").
     //    TOLLY has a TOLLY/USDC pool at the 1% tier, so a game's fees in it can be sold like any other coin's.
     featured: ['0xbc43ce8dec648ea298c4275559b81d6261c90b67'],
+  },
+  robinhood: {
+    key: 'robinhood',
+    label: 'Robinhood',
+    viem: robinhoodChain,
+    // ⛔ 0xB0A4…B70f, deployed and verified 2026-09-25. NEVER 0x5641…004B: the first deploy repeated Arc v1's
+    //    address (same deployer, same nonce), and the ledger keys games by contract.
+    game: process.env.NEXT_PUBLIC_ROBINHOOD_GAME_ADDRESS || '',
+    rpcs: (process.env.NEXT_PUBLIC_ROBINHOOD_RPC_URLS || 'https://rpc.mainnet.chain.robinhood.com')
+      .split(',').map((u) => u.trim()).filter(Boolean),
+    // WETH is both what the contract prices in and what ETH wraps into (wrappedNative == nativeWrapper on chain).
+    wrapped: '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73',
+    nativeWrapper: '0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73',
+    // Same bytecode as Arc's contract: createGame 481,557 and a first bet 159,296 on a mainnet fork, so Arc's
+    // measured figures are kept. launch: a pons launchAndBuy, 3,667,035-4,086,701 on six real launches, rounded up.
+    gas: { approve: 60000n, bet: 280000n, create: 520000n, launch: 4400000n },
+    // The same contract as Arc's redeploy, so the same reduced bands. In PERCENT, like the form.
+    salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
+    explorer: 'https://robinhoodchain.blockscout.com',
+    home: '/robinhood',
   },
 };
 

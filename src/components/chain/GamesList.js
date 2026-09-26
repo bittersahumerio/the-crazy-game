@@ -20,6 +20,7 @@ import Navbar from '@/components/Navbar';
 import TypeBadge, { timerBadgeKind, modeBadgeKind } from '@/components/TypeBadge';
 import HowToPlay from '@/components/HowToPlay';
 import { loadGames, fmt, pct, phaseOf, symbolOf, shortAddr, chainOf, STAGING, isTestName } from '@/lib/bnbGame';
+import { flagFor } from '@/lib/evmAccept';
 import { CoinTile, Addr, PHASE_COLOR } from '@/components/bnb/ui';
 
 const API = process.env.NEXT_PUBLIC_API_URL || '';
@@ -108,6 +109,19 @@ export default function GamesList({ chain = 'bsc' }) {
     const t = setInterval(refresh, 15000);
     return () => clearInterval(t);
   }, [refresh]);
+
+  // ⚠️ A GAME ON A COIN THE CREATE PAGE WOULD REFUSE (lib/evmAccept) can still exist: createGame is open on chain.
+  //    Listed, and marked, because its players need the warning more than anyone. Answers are cached per coin.
+  const [flags, setFlags] = useState({});
+  useEffect(() => {
+    if (!games) return;
+    let live = true;
+    const coins = [...new Set(games.map((g) => String(g.token.address).toLowerCase()))];
+    Promise.all(coins.map((t) => flagFor(t, chain).then((f) => [t, f])))
+      .then((pairs) => { if (live) setFlags(Object.fromEntries(pairs.filter(([, f]) => f))); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [games, chain]);
 
   // ⭐ /games' OWN CONTROLS, SAME WORDS: LIVE / ENDED, and NEWEST / BIGGEST POOL / ENDING SOON. Done here in the
   //    browser because the list is read straight off the chain — there is no query to hand them to.
@@ -221,6 +235,12 @@ export default function GamesList({ chain = 'bsc' }) {
                             </span>
                             <TypeBadge kind={timerBadgeKind({ timer_mode: Number(g.timerMode) })} size={18} />
                             <TypeBadge kind={modeBadgeKind({ salvador_mode: Number(g.salvadorMode) })} size={18} />
+                            {flags[String(g.token.address).toLowerCase()] ? (
+                              <span title={flags[String(g.token.address).toLowerCase()]}
+                                style={{ fontSize: '9px', color: 'var(--accent-red)', border: '1px solid var(--accent-red)', padding: '1px 5px', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
+                                ⚠ UNCHECKED COIN
+                              </span>
+                            ) : null}
                           </div>
                           <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
                             hosted by <span style={{ position: 'relative', zIndex: 2 }}><Addr value={g.host} chain={chain} /></span>

@@ -40,6 +40,7 @@ import {
   fmt, parse, pct, shortAddr, countdown, phaseOf, symbolOf, SALVADOR_MODES, chainOf,
 } from '@/lib/bnbGame';
 import { CoinTile, Addr, CopyAddr, PHASE_COLOR } from '@/components/bnb/ui';
+import { flagFor } from '@/lib/evmAccept';
 
 // ⭐ THE ONE THING ON THIS PAGE THAT IS NOT A CHAIN READ, and it is not a shortcut.
 // A salvation is split across two events: SalvationRequested carries WHO it pays,
@@ -182,15 +183,26 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
     return () => { live = false; };
   }, [chain, game && game.token.address]);
   const [coinDesc, setCoinDesc] = useState('');
+  // Chains whose launch pages keep a record and a coin page: Arc (TOLLY) and Robinhood (pons, 2026-09-25).
+  const hasCoinPages = chain === 'arc' || chain === 'robinhood';
   useEffect(() => {
-    if (chain !== 'arc' || !game) return;
+    if (!hasCoinPages || !game) return;
     let live = true;
-    fetch('/launchpad/arc/record?token=' + String(game.token.address).toLowerCase())
+    fetch('/launchpad/' + chain + '/record?token=' + String(game.token.address).toLowerCase())
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => { if (live) setCoinDesc(j && j.description ? j.description : ''); })
       .catch(() => {});
     return () => { live = false; };
   }, [chain, game && game.token.address]);
+  // ⚠️ A COIN THE CREATE PAGE WOULD REFUSE (lib/evmAccept): the game exists because createGame is open on chain, and
+  //    whoever bets here should know nothing has checked what the coin's owner can do.
+  const [coinFlag, setCoinFlag] = useState(null);
+  useEffect(() => {
+    if (!game) return;
+    let live = true;
+    flagFor(game.token.address, onChain).then((f) => { if (live) setCoinFlag(f); }).catch(() => {});
+    return () => { live = false; };
+  }, [onChain, game && game.token.address]);
   useEffect(() => {
     const slow = setInterval(refresh, 12000);
     const fast = setInterval(() => setTick((t) => t + 1), 1000);
@@ -420,10 +432,16 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
           <span style={{ fontSize: '14px', color: PHASE_COLOR[phase.key] }}>{phase.label} · {phase.detail}</span>
         </div>
 
-        {chain === 'arc' && String(game.token.address).toLowerCase() !== String(c.nativeToken || '').toLowerCase() ? (
+        {coinFlag ? (
+          <div style={{ margin: '0 0 18px', padding: '12px 14px', border: '1px solid var(--accent-red)', fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            <b style={{ color: 'var(--accent-red)', letterSpacing: '0.05em' }}>⚠ UNCHECKED COIN.</b> {coinFlag}
+          </div>
+        ) : null}
+        {/* Not for a game in the chain's own coin (Arc's USDC, Robinhood's WETH): that coin has no page here. */}
+        {hasCoinPages && String(game.token.address).toLowerCase() !== String(c.nativeToken || c.wrapped || '').toLowerCase() ? (
           <div style={{ margin: '-8px 0 14px', fontSize: '14px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
             {coinDesc ? <div style={{ whiteSpace: 'pre-wrap', marginBottom: '4px' }}>{coinDesc}</div> : null}
-            <a href={'/arc/coin/' + String(game.token.address).toLowerCase()} style={{ color: 'var(--accent)', textDecoration: 'none', fontSize: '13px' }}>Coin page →</a>
+            <a href={c.home + '/coin/' + String(game.token.address).toLowerCase()} style={{ color: 'var(--accent)', textDecoration: 'none', fontSize: '13px' }}>Coin page →</a>
           </div>
         ) : null}
         <WalletBar wallet={wallet} />

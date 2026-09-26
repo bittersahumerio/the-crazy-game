@@ -1,0 +1,126 @@
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// lib/evmAccept.js — which coins may HOST a game on an EVM chain. The wallet bot's src/evm-accept.js, same rule and
+// same words, so the website and the bot can never disagree about a coin.
+//
+// ⭐ SOLANA HAS A GATE AND THIS IS ITS EVM FORM. On Solana a token must have mint and freeze authority renounced, with
+//    curated USDC let through (the /create panel "WHAT IS ACCEPTED"). An EVM token has no authority fields to read:
+//    its powers live in its code, and a scan of code can be fooled. So this goes by ORIGIN (operator, 2026-09-25):
+//    · the chain's own coin and its CURATED tokens, read from the game contract's curatedFeeBps, fixed at deployment
+//      (BSC: WBNB, USDT. Arc: USDC. Robinhood: WETH, USDG);
+//    · coins launched on the chain's pad, asked of the pad: flap (BSC), TOLLY (Arc), pons (Robinhood). Their token code
+//      was read on chain 2026-09-25: no mint, pause, blacklist or upgrade; flap's owner is its Portal, for migration.
+//    Everything else is refused, and a coin that cannot be checked right now is refused as "try again", never let in.
+// ⚠️ createGame is open on chain, so this guards the create page. A game made against the contract directly is still
+//    listed, flagged (flagFor), because its players need the warning more than anyone.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+import { getAddress, parseAbi, encodeFunctionData } from 'viem';
+import { chainOf, clientFor } from '@/lib/bnbGame';
+import { PORTAL } from '@/lib/flap';
+import { TOLLY } from '@/lib/tolly';
+import { PONS } from '@/lib/pons';
+
+// What each chain says it takes, in words. The CHECK never reads this: it asks the contract and the pad.
+const HOSTS = {
+  bsc: { coins: 'BNB or USDT', pad: 'flap' },
+  arc: { coins: 'USDC', pad: 'TOLLY' },
+  robinhood: { coins: 'ETH or USDG', pad: 'pons' },
+};
+
+const CURATED_ABI = parseAbi(['function curatedFeeBps(address) view returns (uint256)']);
+// flap's Portal REVERTS (0xde6137d1) for a token it never launched, which is how CrazyGame.sol tells a flap coin too.
+const FLAP_ABI = parseAbi(['function getTokenV5(address)']);
+const TOLLY_ABI = parseAbi(['function tokens(address) view returns (address creator, address pool, uint256 lpTokenId)']);
+const PONS_ABI = [{
+  type: 'function', name: 'getLaunchedToken', stateMutability: 'view', inputs: [{ type: 'address' }],
+  outputs: [{ type: 'tuple', components: [
+    { name: 'token', type: 'address' }, { name: 'curve', type: 'address' }, { name: 'deployer', type: 'address' },
+    { name: 'creatorFeeRecipient', type: 'address' }, { name: 'pairToken', type: 'address' },
+    { name: 'graduationThreshold', type: 'uint256' }, { name: 'poolFee', type: 'uint24' }, { name: 'tickSpacing', type: 'int24' },
+    { name: 'creatorTaxBps', type: 'uint16' }, { name: 'buybackEnabled', type: 'bool' }, { name: 'phase', type: 'uint8' },
+    { name: 'sweptQuote', type: 'uint256' }, { name: 'sweptTokens', type: 'uint256' }, { name: 'sweptAt', type: 'uint256' },
+    { name: 'exists', type: 'bool' },
+  ] }],
+}];
+const ZERO = '0x0000000000000000000000000000000000000000';
+
+/** A contract that said no, as opposed to an endpoint that did not answer. Only the first is an answer. */
+function isRevert(e) {
+  let hit = false;
+  if (e && typeof e.walk === 'function') e.walk((x) => { if (x && /Revert/.test(String(x.name))) hit = true; return false; });
+  return hit || /revert/i.test(String(e && (e.shortMessage || e.message)));
+}
+
+const hostsOf = (key) => HOSTS[key] || { coins: 'the chain’s own coin or its curated tokens', pad: null };
+
+/** "BNB or USDT, or a coin launched on flap". */
+export function acceptedText(key) {
+  const h = hostsOf(key);
+  return h.pad ? `${h.coins}, or a coin launched on ${h.pad}` : h.coins;
+}
+
+async function onPad(key, pub, token) {
+  const ask = async (fn) => { try { return await fn(); } catch (e) { if (isRevert(e)) return false; throw e; } };
+  if (key === 'bsc') {
+    return ask(async () => {
+      const { data } = await pub.call({ to: PORTAL, data: encodeFunctionData({ abi: FLAP_ABI, functionName: 'getTokenV5', args: [token] }) });
+      return Boolean(data && data !== '0x');
+    });
+  }
+  if (key === 'arc') {
+    return ask(async () => {
+      const [creator] = await pub.readContract({ address: TOLLY.pad, abi: TOLLY_ABI, functionName: 'tokens', args: [token] });
+      return getAddress(creator) !== ZERO;
+    });
+  }
+  if (key === 'robinhood') {
+    return ask(async () => {
+      const r = await pub.readContract({ address: getAddress(PONS.factory), abi: PONS_ABI, functionName: 'getLaunchedToken', args: [token] });
+      return Boolean(r && r.exists && getAddress(r.token) === token);
+    });
+  }
+  return false;
+}
+
+// Permanent facts (curated lists are fixed at deployment; a pad never unlaunches a coin), so kept for the page's life.
+const cache = new Map();
+
+/**
+ * May `token` host a game on chain `key`?
+ * → { ok: true, kind: 'native' | 'curated' | 'pad' }
+ * → { ok: false, why, retry }   retry = could not be checked just now (refused anyway, never let in)
+ */
+export async function acceptance(token, key = 'bsc') {
+  let t;
+  try { t = getAddress(token); } catch (_) { return { ok: false, why: 'That is not a token address.', retry: false }; }
+  const ck = key + ':' + t;
+  if (cache.has(ck)) return cache.get(ck);
+  const c = chainOf(key);
+  const done = (r) => { if (!r.retry) cache.set(ck, r); return r; };
+  if ([c.wrapped, c.nativeToken].filter(Boolean).some((a) => getAddress(a) === t)) return done({ ok: true, kind: 'native' });
+  if (!c.game) return done({ ok: false, why: `There is no game on ${c.label} yet.`, retry: false });
+  // ⚠️ ASKED UP TO THREE TIMES. Robinhood's public RPC answers 429 in bursts, and the launch page embeds the create
+  //    form with its coin preset: there is no address box to retype, so one unlucky read would strand a host who
+  //    just launched a coin behind "try again" until they reloaded.
+  const pub = clientFor(key);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const curated = await pub.readContract({ address: getAddress(c.game), abi: CURATED_ABI, functionName: 'curatedFeeBps', args: [t] });
+      if (BigInt(curated) > 0n) return done({ ok: true, kind: 'curated' });
+      if (await onPad(key, pub, t)) return done({ ok: true, kind: 'pad' });
+      break;
+    } catch (_) {
+      if (attempt >= 2) return { ok: false, retry: true, why: 'This coin could not be checked just now. Try again in a moment.' };
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    }
+  }
+  return done({ ok: false, retry: false, why: `Games on ${c.label} are hosted with ${acceptedText(key)}.` });
+}
+
+/** For a game already on the board: a warning when its coin would not be accepted, else null. Never throws. */
+export async function flagFor(token, key = 'bsc') {
+  const a = await acceptance(token, key).catch(() => null);
+  if (!a || a.ok || a.retry) return null;
+  const pad = hostsOf(key).pad;
+  return `This coin is not one ${pad ? 'launched on ' + pad + ' or ' : ''}curated for this chain, so nothing has checked `
+    + 'what its owner can do: some coins let the owner mint more, freeze wallets or pause transfers, and that would trap the pot.';
+}
