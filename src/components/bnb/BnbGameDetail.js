@@ -41,6 +41,7 @@ import {
 } from '@/lib/bnbGame';
 import { CoinTile, Addr, CopyAddr, PHASE_COLOR } from '@/components/bnb/ui';
 import { flagFor } from '@/lib/evmAccept';
+import { walletBotLink } from '@/lib/walletBot';
 
 // ⭐ THE ONE THING ON THIS PAGE THAT IS NOT A CHAIN READ, and it is not a shortcut.
 // A salvation is split across two events: SalvationRequested carries WHO it pays,
@@ -952,6 +953,24 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
               </div>
               <div><span style={label}>LAST BETTOR</span><Addr value={game.lastBettor} chain={onChain} bot={houseBot} /></div>
               <div><span style={label}>HOST</span><Addr value={game.host} chain={onChain} /></div>
+              {/* ⭐ THIS GAME IN OUR WALLET: Solana's "NEED X? BET WITH SOL IN OUR WALLET" (GameDetail.js), through the bot's
+                  EVM game link <chain>_g<id>. On every game here, not only on coin games as on Solana: the wallet's own
+                  list shows the newest ten, so this is how an older game is reached from Telegram. */}
+              {(() => {
+                const sym = symbolOf(game.token, onChain);
+                const native = (c.viem && c.viem.nativeCurrency && c.viem.nativeCurrency.symbol) || 'ETH';
+                const own = [c.nativeToken, c.wrapped].filter(Boolean).map((a) => String(a).toLowerCase());
+                const nativeGame = own.includes(String(game.token.address).toLowerCase());
+                return (
+                  <div>
+                    <span style={label}>{nativeGame || !sym ? 'IN TELEGRAM' : `NEED ${sym}?`}</span>
+                    <a href={walletBotLink(`${onChain}_g${gameId}`)} target="_blank" rel="noopener noreferrer"
+                      style={{ color: 'var(--accent)', fontWeight: 600, textDecoration: 'none' }}>
+                      {nativeGame || !sym ? 'BET FROM OUR WALLET →' : `BET WITH ${native} IN OUR WALLET →`}
+                    </a>
+                  </div>
+                );
+              })()}
             </div>
           </div>
           </div>

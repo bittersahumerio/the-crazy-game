@@ -11,15 +11,14 @@
 // ⚠️ EVERYTHING CHAIN-SPECIFIC COMES FROM CHAINS[key] — the address, the RPCs, the explorer, the
 // coin's name and the URL prefix. Nothing about BSC is spelled out below.
 //
-// Reads the chain directly (see lib/bnbGame.js for why). That makes this slower than /games; its tabs and sorts
-// run in the browser over every game, and it cannot search or paginate. It is honest about
-// what it is: the smallest UI that can prove a deployment works.
+// ⭐ LISTS FROM THE LEDGER, AS /games DOES (2026-10-03): GET /api/bnb/games, a page of 50 at a time, sorted and
+// counted by the server. It used to read every game straight off the chain, every 15 s, for every visitor.
 import { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import TypeBadge, { timerBadgeKind, modeBadgeKind } from '@/components/TypeBadge';
 import HowToPlay from '@/components/HowToPlay';
-import { loadGames, fmt, pct, phaseOf, symbolOf, shortAddr, chainOf, STAGING, isTestName } from '@/lib/bnbGame';
+import { fmt, pct, phaseOf, symbolOf, shortAddr, chainOf, STAGING, tokenInfo } from '@/lib/bnbGame';
 import { flagFor } from '@/lib/evmAccept';
 import { CoinTile, Addr, PHASE_COLOR } from '@/components/bnb/ui';
 
@@ -71,44 +70,97 @@ export function ChainBanner({ chain = 'bsc' }) {
   );
 }
 
+const PAGE_SIZE = 50;
+// A coin's name, symbol and decimals, read once per coin: the ledger row carries the address (and decimals) only.
+const tokenCache = new Map();
+function tokenOf(address, chain) {
+  const k = chain + ':' + String(address).toLowerCase();
+  if (!tokenCache.has(k)) tokenCache.set(k, tokenInfo(address, chain).catch(() => { tokenCache.delete(k); return null; }));
+  return tokenCache.get(k);
+}
+
+/** A ledger row (GET /api/bnb/games) as the object the cards and phaseOf() have always read: loadGame()'s shape. */
+function gameOf(row, token, now, chain) {
+  const big = (v) => (v == null ? 0n : BigInt(String(v).split('.')[0]));
+  return {
+    id: Number(row.game_id), host: row.host, chain, now,
+    token: token || { address: row.token, symbol: '', name: '', decimals: Number(row.token_decimals ?? 18) },
+    minBet: big(row.min_bet), roiBps: big(row.roi_bps), hostFeeBps: big(row.host_fee_bps),
+    timerMode: big(row.timer_mode), timerDuration: big(row.timer_duration), timeIncrement: big(row.time_increment),
+    timerEnd: big(row.timer_end), poolBalance: big(row.pool_balance), reservedBalance: big(row.reserved_balance),
+    betCount: big(row.bet_count), lastBettor: row.last_bettor, isActive: row.is_active === true,
+    jackpotClaimed: row.jackpot_claimed === true, salvadorMode: Number(row.salvador_mode || 0),
+    salvationPendingNum: big(row.salvation_pending_num), salvationLastActivity: big(row.salvation_last_activity),
+    jackpot: big(row.jackpot), opensAt: big(row.opens_at),
+  };
+}
+
 export default function GamesList({ chain = 'bsc' }) {
   const c = chainOf(chain);
   const [games, setGames] = useState(null);
   const [error, setError] = useState('');
-
-  // ⭐ WHAT A FINISHED GAME PAID, WHICH THE CHAIN NO LONGER KNOWS. claimJackpot does
-  // poolBalance -= jackpot and leaves poolBalance == reservedBalance, so jackpotOf() reads 0
-  // forever after and a settled card announced "0 — JACKPOT WON". The figure survives only in
-  // the JackpotClaimed event, i.e. in the ledger.
-  // ⭐ EVERY EVM CHAIN HAS A LEDGER NOW (one indexer each, rows kept apart by contract). This was a
-  //    BSC-only guard, written when that was true, and it outlived the reason: /arc showed a dash for
-  //    every settled game and a number for every name. `?chain=` resolves through the backend's
-  //    allowlist, so the list can only ever ask about a deployment that exists.
+  const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Keyed by game id, as the cards below have always looked them up. A settled game shows what it PAID
+  // (final_jackpot, from the JackpotClaimed event), because claimJackpot leaves jackpotOf() at 0 for ever.
+  const [names, setNames] = useState({});
   const [settled, setSettled] = useState({});
-  // null until the ledger has answered once: [TEST] games are recognised by name, so the list waits for the
-  // names rather than showing a test game and then taking it away.
-  const [names, setNames] = useState(null);
+  // /games' OWN CONTROLS, SAME WORDS: LIVE / ENDED, and NEWEST / BIGGEST POOL / ENDING SOON, now asked of the server.
+  const [tab, setTab] = useState('live');
+  const [sort, setSort] = useState('newest');
 
+  // ⭐ THE LEDGER'S LIST (GET /api/bnb/games, Solana's /api/games copied, operator 2026-10-03). This page used to
+  //    read EVERY game off the contract every 15 s for every visitor; the indexer now keeps each game's live state
+  //    in the ledger, so this asks for one page of 50 at a time, sorted and counted by the server, as /games does.
+  //    [TEST] games are the server's call too: production leaves them out, staging lists them.
+  const ask = useCallback(async (offset) => {
+    const q = new URLSearchParams({
+      chain, status: tab === 'live' ? 'active' : 'ended',
+      sort: sort === 'pool' ? 'pool_balance' : sort === 'ending' ? 'timer_end' : 'created_at',
+      // ENDING SOON: the nearest clock first while games run; once they have ended, the most recent first.
+      order: sort === 'ending' && tab === 'live' ? 'ASC' : 'DESC',
+      limit: String(PAGE_SIZE), offset: String(offset),
+    });
+    const r = await fetch(API + '/api/bnb/games?' + q.toString());
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'the game list is unavailable right now');
+    const now = Number(j.now) || Math.floor(Date.now() / 1000);
+    const rows = j.games || [];
+    const tokens = await Promise.all(rows.map((row) => tokenOf(row.token, chain)));
+    setNames((m) => ({ ...m, ...Object.fromEntries(rows.filter((x) => x.name).map((x) => [String(x.game_id), x.name])) }));
+    setSettled((m) => ({ ...m, ...Object.fromEntries(rows.filter((x) => x.final_jackpot != null)
+      .map((x) => [String(x.game_id), { winner: x.winner, final_jackpot: x.final_jackpot }])) }));
+    setTotal(Number(j.total) || 0);
+    setCounts(j.counts ? { live: j.counts.active, ended: j.counts.ended } : null);
+    return rows.map((row, i) => gameOf(row, tokens[i], now, chain));
+  }, [chain, tab, sort]);
+
+  // The first page now, and again every 15 s; pages added with LOAD MORE stay as they were loaded, as on /games.
   const refresh = useCallback(async () => {
-    try { setGames(await loadGames(chain)); setError(''); }
-    catch (e) { setError(e.shortMessage || e.message || String(e)); }
-    const q = '?chain=' + encodeURIComponent(chain);
-    // Own try each: a stopped indexer must cost the settled figures and the names, and nothing else.
     try {
-      const r = await fetch(API + '/api/bnb/games/settled' + q);
-      setSettled(r.ok ? ((await r.json()).games || {}) : {});
-    } catch { setSettled({}); }
-    try {
-      const r = await fetch(API + '/api/bnb/games/names' + q);
-      setNames(r.ok ? ((await r.json()).names || {}) : {});
-    } catch { setNames({}); }
-  }, [chain]);
+      const first = await ask(0);
+      setGames((prev) => (prev && prev.length > PAGE_SIZE ? [...first, ...prev.slice(PAGE_SIZE)] : first));
+      setError('');
+    } catch (e) { setError(e.message || String(e)); }
+  }, [ask]);
 
   useEffect(() => {
+    setGames(null);
     refresh();
     const t = setInterval(refresh, 15000);
     return () => clearInterval(t);
   }, [refresh]);
+
+  async function loadMore() {
+    if (!games) return;
+    setLoadingMore(true);
+    try {
+      const more = await ask(games.length);
+      setGames((prev) => [...(prev || []), ...more]);
+    } catch (e) { setError(e.message || String(e)); }
+    finally { setLoadingMore(false); }
+  }
 
   // ⚠️ A GAME ON A COIN THE CREATE PAGE WOULD REFUSE (lib/evmAccept) can still exist: createGame is open on chain.
   //    Listed, and marked, because its players need the warning more than anyone. Answers are cached per coin.
@@ -123,30 +175,7 @@ export default function GamesList({ chain = 'bsc' }) {
     return () => { live = false; };
   }, [games, chain]);
 
-  // ⭐ /games' OWN CONTROLS, SAME WORDS: LIVE / ENDED, and NEWEST / BIGGEST POOL / ENDING SOON. Done here in the
-  //    browser because the list is read straight off the chain — there is no query to hand them to.
-  const [tab, setTab] = useState('live');
-  const [sort, setSort] = useState('newest');
-  // LIVE is /games' rule: still taking bets, or about to (a launch game waiting out its window). A timer that
-  // has run out is ENDED even before its jackpot is claimed, exactly as the backend counts it.
-  const isLive = (g) => { const k = phaseOf(g).key; return k === 'opening' || k === 'running'; };
-  // ⛔ [TEST] GAMES ARE STAGING'S, as on Solana: real games with real money, but not the product's (operator,
-  //    2026-09-17: "test games are still visible in ended games"). Still reachable by their own URL.
-  const listed = games && names !== null ? games.filter((g) => STAGING || !isTestName(names[String(g.id)])) : null;
-  const counts = listed ? { live: listed.filter(isLive).length, ended: listed.filter((g) => !isLive(g)).length } : null;
-  // ⚠️ The pot in WHOLE COINS, so an 18-decimal coin and a 6-decimal one compare by amount rather than by raw
-  //    units. A settled game compares by what it paid (the ledger's figure), not by its now-empty pool.
-  const potOf = (g) => {
-    const fin = settled[String(g.id)];
-    const raw = phaseOf(g).key === 'finished' ? (fin ? BigInt(fin.final_jackpot) : 0n) : BigInt(g.jackpot || 0n);
-    return Number(raw) / 10 ** Number(g.token.decimals || 18);
-  };
-  const shown = listed ? listed.filter((g) => (tab === 'live' ? isLive(g) : !isLive(g))).sort((a, b) => {
-    if (sort === 'pool') return potOf(b) - potOf(a);
-    // ENDING SOON: the nearest clock first while games run; once they have ended, the most recent first.
-    if (sort === 'ending') return tab === 'live' ? Number(a.timerEnd) - Number(b.timerEnd) : Number(b.timerEnd) - Number(a.timerEnd);
-    return Number(b.id) - Number(a.id);
-  }) : null;
+  const shown = games;
   const pill = (on) => ({
     background: on ? 'var(--accent)' : 'transparent', color: on ? '#000' : 'var(--text-secondary)',
     border: '1px solid', borderColor: on ? 'var(--accent)' : 'var(--border)',
@@ -206,6 +235,7 @@ export default function GamesList({ chain = 'bsc' }) {
             ) : null}
           </div>
         ) : (
+          <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px', marginBottom: '32px' }}>
             {shown.map((g) => {
               const phase = phaseOf(g);
@@ -289,6 +319,23 @@ export default function GamesList({ chain = 'bsc' }) {
               );
             })}
           </div>
+          {/* /games' own button, same words: LOAD MORE (shown / total). */}
+          {shown.length < total ? (
+            <div style={{ textAlign: 'center' }}>
+              <button type="button" onClick={loadMore} disabled={loadingMore}
+                style={{
+                  background: 'transparent', color: 'var(--text-secondary)',
+                  border: '1px solid var(--border)', padding: '12px 32px',
+                  fontSize: '12px', letterSpacing: '0.08em',
+                  cursor: loadingMore ? 'not-allowed' : 'pointer', transition: 'all 0.2s',
+                }}
+                onMouseEnter={(e) => { if (!loadingMore) e.currentTarget.style.borderColor = 'var(--accent)'; }}
+                onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border)'; }}>
+                {loadingMore ? 'LOADING...' : `LOAD MORE (${shown.length} / ${total})`}
+              </button>
+            </div>
+          ) : null}
+          </>
         )}
       </main>
     </>
