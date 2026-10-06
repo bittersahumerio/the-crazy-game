@@ -30,12 +30,14 @@ const NAVS = {
   // Launches go through pons (/launch/robinhood, stage 1: the coin only). `launch: null` still hides the button on any
   // chain that has none.
   robinhood: { label: 'HOOD', title: 'Robinhood Chain', games: '/robinhood', create: '/robinhood/create', launch: '/launch/robinhood', extra: [] },
+  // Base (2026-10-05): launches go through Clanker (/launch/base, stage 1 from 2026-10-06: the coin only).
+  base: { label: 'BASE', title: 'Base', games: '/base', create: '/base/create', launch: '/launch/base', extra: [] },
 };
 // ⭐ WHICH CHAINS THIS SITE SHOWS. NEXT_PUBLIC_CHAINS lists them ("sol,arc" in production until BSC is
 //    ported: operator, 2026-09-16, "at the start we only port arc and bnb later"). Unset shows every chain.
 //    Solana is always shown: it is where a hidden chain's visitor lands.
 const SHOWN = (process.env.NEXT_PUBLIC_CHAINS || '').split(',').map((s) => s.trim()).filter((k) => NAVS[k]);
-const CHAIN_ORDER = ['sol', 'bsc', 'arc', 'robinhood'].filter((k) => k === 'sol' || !SHOWN.length || SHOWN.includes(k));
+const CHAIN_ORDER = ['sol', 'bsc', 'arc', 'robinhood', 'base'].filter((k) => k === 'sol' || !SHOWN.length || SHOWN.includes(k));
 const shown = (k) => (CHAIN_ORDER.includes(k) ? k : null);
 
 const SHARED_LINKS = [
@@ -73,6 +75,7 @@ const CHAIN_MEMORY = 'tcg.chain';
 function chainOfPath(p) {
   if (/^\/(launch\/|win\/)?arc(\/|$)/.test(p)) return 'arc';
   if (/^\/(launch\/|win\/)?robinhood(\/|$)/.test(p)) return 'robinhood';
+  if (/^\/(launch\/|win\/)?base(\/|$)/.test(p)) return 'base';
   if (/^\/(launch\/|win\/)?bnb(\/|$)/.test(p)) return 'bsc';
   if (SHARED_PATHS.some((s) => p === s || p.startsWith(s + '/'))) return null;
   return 'sol';

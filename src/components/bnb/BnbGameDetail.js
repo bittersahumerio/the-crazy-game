@@ -110,11 +110,13 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
   // ⚠️ Isolated on purpose: a stopped indexer or a host without BNB_DATABASE_URL costs the NAME
   // and nothing else. Everything else on this page is a chain read.
   const [gameName, setGameName] = useState(null);
+  // The transaction that created this game, for VIEW ON <EXPLORER> (null until the ledger has the row).
+  const [createdTx, setCreatedTx] = useState(null);
   useEffect(() => {
     let alive = true;
     fetch(API + '/api/bnb/games/' + gameId + '/name' + ledgerQ)
       .then((r) => (r.ok ? r.json() : { name: null }))
-      .then((j) => { if (alive) setGameName(j && j.name ? j.name : null); })
+      .then((j) => { if (alive) { setGameName(j && j.name ? j.name : null); setCreatedTx(j && j.created_tx ? j.created_tx : null); } })
       .catch(() => {});
     return () => { alive = false; };
   }, [gameId]);
@@ -633,6 +635,14 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
           <span style={label}>
             BETS — {String(game.betCount)} placed, {accumulating} {betsOver ? 'ended unmatured' : 'accumulating'}, {myMatured.length} matured
           </span>
+          {/* ⭐ Solana's VIEW ON SOLSCAN, for an EVM game: the transaction that created it, or the contract. */}
+          {c.explorer ? (
+            <a href={createdTx ? c.explorer + '/tx/' + createdTx : c.explorer + '/address/' + c.game}
+              target="_blank" rel="noopener noreferrer"
+              style={{ fontSize: '11px', color: 'var(--accent)', textDecoration: 'none', letterSpacing: '0.08em', display: 'inline-block', marginBottom: '6px' }}>
+              VIEW ON {String((c.viem && c.viem.blockExplorers && c.viem.blockExplorers.default && c.viem.blockExplorers.default.name) || 'EXPLORER').toUpperCase()}
+            </a>
+          ) : null}
           {myMatured.length ? (
             <p style={{ fontSize: '12px', color: 'var(--status-warn-fg)', marginTop: '8px' }}>
               {myMatured.length} bet(s) have reached their ROI. Paying one out is permissionless — the money
@@ -834,7 +844,7 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
                   onClick={() => run('approve', () => approve(provider, account, game.token.address, balance, onChain))}
                 >or approve once instead</button>
               ) : null}
-              {account ? <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>balance {fmt(spend && spend.reserve > 0n ? spend.held : balance, dec)} {sym}</span> : null}
+              {account ? <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>balance {fmt((spend && spend.wraps ? spend.held + spend.native : spend && spend.reserve > 0n ? spend.held : balance), dec)} {sym}</span> : null}
               {betTooBig ? (
                 <span style={blockerNote}>
                   Too much: about {fmt(spend.reserve, dec)} {sym} has to stay for gas, so the most you can

@@ -21,7 +21,7 @@
 // ⭐ THE WORDING IS SOLANA'S, VERBATIM, em-dashes included. (The no-em-dash rule is for social posts
 //    only, operator 2026-09-11. An earlier version of this page swapped them for colons, which made
 //    the port diverge from its source for no reason.)
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { decodeEventLog } from 'viem';
 import toast from 'react-hot-toast';
@@ -97,6 +97,11 @@ export default function CreateGame({
   presetName = '',
   presetDeposit = '',
   presetImage = null,
+  // ⭐ A FLOOR FOR A COIN THE CONTRACT CANNOT PRICE (a Clanker coin on Base): { normal, insanity, insanityPool }, whole
+  //    coins as decimal strings, priced by the launch page off the coin's own pool. CrazyGame enforces NO floor on an
+  //    unpriced coin, so without this the waiting room left the min bet to a guess. Prefills the min bet and is
+  //    enforced; ignored whenever the contract has a price of its own.
+  pricedFloor = null,
   openAt = 0,
   beforeCreate = null,
   beforeCreateLabel = '',
@@ -294,7 +299,14 @@ export default function CreateGame({
   const dec = token ? token.decimals : 18;
   // ⭐ symbolOf, not token.symbol: nobody holds "WBNB". They hold BNB.
   const sym = symbolOf(token, onChain);
-  const floorUi = floor && floor.priced ? Number(floor.tokens) / 10 ** dec : 0;
+  const extFloor = !(floor && floor.priced) && pricedFloor ? (insanity ? pricedFloor.insanity : pricedFloor.normal) || null : null;
+  const floorUi = floor && floor.priced ? Number(floor.tokens) / 10 ** dec : extFloor ? Number(extFloor) : 0;
+  const autoMinBet = useRef('');
+  useEffect(() => {
+    if (!extFloor) return;
+    setForm((f) => (f.minBet && f.minBet !== autoMinBet.current ? f : { ...f, minBet: extFloor }));
+    autoMinBet.current = extFloor;
+  }, [extFloor]);
   const fmt = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 6 });
   const usd = (n) => (priceUsd != null && n > 0 ? ` (~$${(n * priceUsd).toFixed(2)})` : '');
   const wei = (s) => { try { return s ? parse(String(s).replace(',', '.'), dec) : null; } catch (_) { return null; } };
@@ -328,6 +340,8 @@ export default function CreateGame({
     // BNB: compare in base units against the contract's exact figure, not a rounded display value.
     else if (floor && floor.priced && minW < floor.tokens)
       e.minBet = `Minimum bet is ${fmt(floorUi)} ${sym}`;
+    else if (extFloor && wei(extFloor) && minW < wei(extFloor))
+      e.minBet = `Minimum bet is ${extFloor} ${sym} — the real-money floor at this coin’s pool price`;
     if (pf(form.minBet) > pf(form.initialDeposit))
       e.minBet = 'Min bet cannot exceed initial deposit';
 
@@ -381,6 +395,10 @@ export default function CreateGame({
       //    worse than the contract's in a way nobody had noticed: the chain applied the ratio ONLY
       //    to tokens it could not price, and this applied it to every token, so the page refused
       //    games the chain would have accepted. The absolute pool floor below is the real rule.
+    }
+    if (insanity && depW && !(poolFloor && poolFloor.priced) && pricedFloor && pricedFloor.insanityPool
+      && wei(pricedFloor.insanityPool) && depW < wei(pricedFloor.insanityPool) && !e.initialDeposit) {
+      e.initialDeposit = `Insanity needs a starting pool of at least ${pricedFloor.insanityPool} ${sym} (0.01 ETH at this coin’s pool price)`;
     }
     if (insanity && depW && poolFloor && poolFloor.priced && depW < poolFloor.tokens && !e.initialDeposit) {
       e.initialDeposit = `Insanity needs a starting pool of at least ${fmt(Number(poolFloor.tokens) / 10 ** dec)} ${sym}`;
@@ -682,7 +700,7 @@ export default function CreateGame({
                       : 'could not be read right now (the contract still enforces it)'}
                   </div>
                   <div>Platform fee: {platformFeeLabel}</div>
-                  <div>Your balance: {fmtUnits(spend && spend.reserve > 0n ? spend.held : balance, dec)} {sym}</div>
+                  <div>Your balance: {fmtUnits((spend && spend.wraps ? spend.held + spend.native : spend && spend.reserve > 0n ? spend.held : balance), dec)} {sym}</div>
                   <div style={{ marginTop: '6px', opacity: 0.8 }}>Games play in {sym}, which can be volatile — winning more {sym} can still be a loss in USD.</div>
                 </div>
               )}

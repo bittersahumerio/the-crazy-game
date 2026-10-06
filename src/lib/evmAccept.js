@@ -7,7 +7,8 @@
 //    its powers live in its code, and a scan of code can be fooled. So this goes by ORIGIN (operator, 2026-09-25):
 //    · the chain's own coin and its CURATED tokens, read from the game contract's curatedFeeBps, fixed at deployment
 //      (BSC: WBNB, USDT. Arc: USDC. Robinhood: WETH, USDG);
-//    · coins launched on the chain's pad, asked of the pad: flap (BSC), TOLLY (Arc), pons (Robinhood). Their token code
+//    · coins launched on the chain's pad, asked of the pad: flap (BSC), TOLLY (Arc), pons (Robinhood), Clanker (Base,
+//      2026-10-06: a v4 coin is a fixed 100B supply with no mint, pause or blacklist). Their token code
 //      was read on chain 2026-09-25: no mint, pause, blacklist or upgrade; flap's owner is its Portal, for migration.
 //    Everything else is refused, and a coin that cannot be checked right now is refused as "try again", never let in.
 // ⚠️ createGame is open on chain, so this guards the create page. A game made against the contract directly is still
@@ -18,12 +19,15 @@ import { chainOf, clientFor } from '@/lib/bnbGame';
 import { PORTAL } from '@/lib/flap';
 import { TOLLY } from '@/lib/tolly';
 import { PONS } from '@/lib/pons';
+import { CLANKER } from '@/lib/clanker';
 
 // What each chain says it takes, in words. The CHECK never reads this: it asks the contract and the pad.
 const HOSTS = {
   bsc: { coins: 'BNB or USDT', pad: 'flap' },
   arc: { coins: 'USDC', pad: 'TOLLY' },
   robinhood: { coins: 'ETH or USDG', pad: 'pons' },
+  // Base: WETH and USDC are curated; any coin Clanker v4's factory lists is a pad coin (2026-10-06, with /launch/base).
+  base: { coins: 'ETH or USDC', pad: 'Clanker' },
 };
 
 const CURATED_ABI = parseAbi(['function curatedFeeBps(address) view returns (uint256)']);
@@ -41,6 +45,8 @@ const PONS_ABI = [{
     { name: 'exists', type: 'bool' },
   ] }],
 }];
+// Clanker v4's factory names the coin back for a coin it deployed, and zeros for anything else.
+const CLANKER_ABI = parseAbi(['function deploymentInfoForToken(address) view returns (address token, address hook, address locker)']);
 const ZERO = '0x0000000000000000000000000000000000000000';
 
 /** A contract that said no, as opposed to an endpoint that did not answer. Only the first is an answer. */
@@ -70,6 +76,12 @@ async function onPad(key, pub, token) {
     return ask(async () => {
       const [creator] = await pub.readContract({ address: TOLLY.pad, abi: TOLLY_ABI, functionName: 'tokens', args: [token] });
       return getAddress(creator) !== ZERO;
+    });
+  }
+  if (key === 'base') {
+    return ask(async () => {
+      const [t] = await pub.readContract({ address: CLANKER.factory, abi: CLANKER_ABI, functionName: 'deploymentInfoForToken', args: [token] });
+      return getAddress(t) === getAddress(token);
     });
   }
   if (key === 'robinhood') {

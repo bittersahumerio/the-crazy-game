@@ -38,7 +38,8 @@ export function CoinTile({ address, symbol, gameId, style, chain = 'bsc' }) {
   //    own origin, for the reason above.
   const srcs = [
     gameId != null ? API + '/api/bnb/games/' + gameId + '/image?chain=' + encodeURIComponent(chain) : null,
-    address ? API + '/api/bnb/coin/' + address + '/image' : null,
+    // A Base coin is read on Base (Clanker keeps its picture's link itself); every other chain keeps the BSC path.
+    address ? API + '/api/bnb/coin/' + address + '/image' + (chain === 'base' ? '?chain=base' : '') : null,
   ].filter(Boolean);
   const [at, setAt] = useState(0);
   const src = srcs[at];

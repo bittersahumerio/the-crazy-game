@@ -93,6 +93,21 @@ export const robinhoodChain = defineChain({
   contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
 });
 
+/**
+ * ⭐ BASE (8453), an OP-Stack chain whose gas is ETH. Shaped like Robinhood: ETH wraps into WETH (Base's 0x4200…0006
+ *    predeploy), so a game in the chain's own coin takes plain ETH (proved on a mainnet fork, 2026-10-05). And it HAS
+ *    Chainlink VRF v2.5, so Insanity is offered: CreateGame asks the contract (vrfAvailable) rather than this file.
+ * ✅ Multicall3 VERIFIED at the canonical address on Base (2026-10-05).
+ */
+export const baseChain = defineChain({
+  id: 8453,
+  name: 'Base',
+  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  rpcUrls: { default: { http: ['https://mainnet.base.org'] } },
+  blockExplorers: { default: { name: 'BaseScan', url: 'https://basescan.org' } },
+  contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
+});
+
 export const CHAINS = {
   bsc: {
     key: 'bsc',
@@ -153,6 +168,27 @@ export const CHAINS = {
     salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
     explorer: 'https://robinhoodchain.blockscout.com',
     home: '/robinhood',
+  },
+  base: {
+    key: 'base',
+    label: 'Base',
+    viem: baseChain,
+    // ⛔ 0xcF19…b8A9, deployed and verified 2026-10-05 from the deployer's nonce 2, so that it is new on every chain we
+    //    run (nonce 1 is Arc v1's game): the ledger keys games by contract.
+    game: process.env.NEXT_PUBLIC_BASE_GAME_ADDRESS || '',
+    // Both answer CORS with *. publicnode first: Base's own endpoint rate-limits bursts.
+    rpcs: (process.env.NEXT_PUBLIC_BASE_RPC_URLS || 'https://base-rpc.publicnode.com,https://mainnet.base.org')
+      .split(',').map((u) => u.trim()).filter(Boolean),
+    // WETH is both what the contract prices in and what ETH wraps into (wrappedNative == nativeWrapper on chain).
+    wrapped: '0x4200000000000000000000000000000000000006',
+    nativeWrapper: '0x4200000000000000000000000000000000000006',
+    // Measured on a Base fork (2026-10-05): createGame in ETH 501,860, a first bet 154,411. launch: a Clanker deployToken,
+    // 4,857,334 without a dev buy and 5,318,411 with one (simulated on Base mainnet, 2026-10-06), rounded up.
+    gas: { approve: 60000n, bet: 280000n, create: 600000n, launch: 5600000n },
+    // The same contract as Arc's and Robinhood's, so the same reduced bands. In PERCENT, like the form.
+    salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
+    explorer: 'https://basescan.org',
+    home: '/base',
   },
 };
 
@@ -383,15 +419,36 @@ async function submit(provider, account, contract, functionName, args, value, ke
   const hash = await wallet.writeContract(request);
   const receipt = await clientFor(key).waitForTransactionReceipt({ hash });
   if (receipt.status !== 'success') throw new Error('The transaction reverted on chain after simulating clean.');
+  await caughtUp(key, receipt.blockNumber);
   return receipt;
+}
+
+/**
+ * ⛔ A RECEIPT IS NOT YET STATE. Base serves a receipt at pre-confirmation, before its block is the endpoint's "latest",
+ *    so the next simulation still sees the old chain: 2026-10-06 the operator's first /launch/base game reverted
+ *    ERC20InsufficientAllowance (0xfb8f41b2) one step after its approval had mined. Wait (up to 10 s) until the block
+ *    the receipt names is the endpoint's latest. Returns at once on chains whose receipts follow their blocks.
+ */
+async function caughtUp(key, blockNumber) {
+  for (let i = 0; i < 20; i++) {
+    try { if ((await clientFor(key).getBlockNumber({ cacheTime: 0 })) >= BigInt(blockNumber)) return; } catch (_) { /* ask again */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
 }
 
 // ⚠️ A FUNCTION, not a constant: which contract depends on the chain now.
 const gameFor = (key = 'bsc') => ({ address: chainOf(key).game, abi: ABI });
 const erc20 = (address) => ({ address, abi: ERC20_ABI });
 
-export const approve = (provider, account, token, amount, key = 'bsc') =>
-  submit(provider, account, erc20(token), 'approve', [chainOf(key).game, amount], undefined, key);
+/** Approve, then read the allowance back until it shows (up to 15 s): the next step simulates against it. */
+export async function approve(provider, account, token, amount, key = 'bsc') {
+  const receipt = await submit(provider, account, erc20(token), 'approve', [chainOf(key).game, amount], undefined, key);
+  for (let i = 0; i < 30; i++) {
+    try { if (BigInt(await allowanceOf(token, account, key)) >= BigInt(amount)) break; } catch (_) { /* ask again */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return receipt;
+}
 
 // ─── the chain's own coin ────────────────────────────────────────────────────────────────────
 // ⛔ placeBet is NONPAYABLE: the contract settles in ERC-20, always. So a "BNB game" is a WBNB game,

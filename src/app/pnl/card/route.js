@@ -43,7 +43,7 @@ const sol = (n) => (Math.abs(n) >= 100 ? n.toFixed(2) : Math.abs(n) >= 1 ? n.toF
 // ETH is the money on Robinhood Chain (2026-09-25), and its positions are small in ETH terms: a $5 trade is 0.002 ETH,
 // and a P/L on it is often below 0.0001, so ETH gets two more places below a hundredth instead of rounding to 0.0000.
 const CURRENCIES = new Set(['SOL', 'USDC', 'BNB', 'ETH']);
-const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN', robinhood: 'ON ROBINHOOD' };
+const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN', robinhood: 'ON ROBINHOOD', base: 'ON BASE' };
 // Trailing zeros dropped: "0.002", not "0.002000", and a flat position is "0".
 const eth = (n) => (Math.abs(n) >= 1 ? n.toFixed(3) : Math.abs(n) >= 0.01 ? n.toFixed(4) : n.toFixed(6))
   .replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');

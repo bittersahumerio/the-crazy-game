@@ -34,6 +34,11 @@ const ARC_KEYSTORE = process.env.ARC_BOT_KEYSTORE
 //    coin screen (its bot and "Fuel it") and the game page's "🤖 Betty" need.
 const ROBINHOOD_KEYSTORE = process.env.ROBINHOOD_BOT_KEYSTORE
   || path.join(os.homedir(), 'crazy_game_bnb', 'indexer', 'bots-robinhood');
+// ⭐ BASE IS READ-ONLY TOO, for the same reason: a Clanker coin's bot is minted by /launchpad/base/prepare (it is the fee
+//    recipient and reward admin named in the launch) and moved into bots-base once the coin exists. Missing until
+//    2026-10-06, so the wallet bot showed no "⛽ Fuel this coin's bot" on any Base coin (the operator's report).
+const BASE_KEYSTORE = process.env.BASE_BOT_KEYSTORE
+  || path.join(os.homedir(), 'crazy_game_bnb', 'indexer', 'bots-base');
 
 // flap's Portal only ever mints addresses ending in 7777, so anything else is not a coin we could
 // have launched. Cheap, and it makes casual spam of this endpoint pointless.
@@ -61,6 +66,12 @@ const CHAINS = {
   robinhood: {
     dir: null,                  // read-only: see ROBINHOOD_KEYSTORE
     look: siblings(ROBINHOOD_KEYSTORE, 'retired-robinhood', 'abandoned-robinhood'),
+    re: ARC_TOKEN_RE,
+    why: 'token must be an address',
+  },
+  base: {
+    dir: null,                  // read-only: see BASE_KEYSTORE
+    look: siblings(BASE_KEYSTORE, 'retired-base', 'abandoned-base'),
     re: ARC_TOKEN_RE,
     why: 'token must be an address',
   },
@@ -96,7 +107,7 @@ export async function POST(req) {
   const chain = chainOf(body?.chain);
   if (!chain) return Response.json({ error: 'unknown chain' }, { status: 400 });
   if (!chain.dir) {
-    return Response.json({ error: 'a bot on this chain is minted by its launch (/launchpad/robinhood/prepare), not here' }, { status: 400 });
+    return Response.json({ error: 'a bot on this chain is minted by its launch (/launchpad/<chain>/prepare), not here' }, { status: 400 });
   }
   if (!chain.re.test(token)) {
     return Response.json({ error: chain.why }, { status: 400 });
