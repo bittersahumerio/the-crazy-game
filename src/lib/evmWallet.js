@@ -216,6 +216,8 @@ export function useEvmWallet(chainKey = 'bsc') {
     onChain: chainId === want.id,
     onBsc: chainId === want.id,
     wantChain: want,
+    // The CHAINS key this hook was opened for, so shared pieces (WalletBar) can read that chain's own contracts.
+    chainKey,
     setError,
   };
 }
