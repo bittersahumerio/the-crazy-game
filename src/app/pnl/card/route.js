@@ -42,8 +42,10 @@ const sol = (n) => (Math.abs(n) >= 100 ? n.toFixed(2) : Math.abs(n) >= 1 ? n.toF
 //    card link already shared keeps rendering exactly as it did.
 // ETH is the money on Robinhood Chain (2026-09-25), and its positions are small in ETH terms: a $5 trade is 0.002 ETH,
 // and a P/L on it is often below 0.0001, so ETH gets two more places below a hundredth instead of rounding to 0.0000.
-const CURRENCIES = new Set(['SOL', 'USDC', 'BNB', 'ETH']);
-const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN', robinhood: 'ON ROBINHOOD', base: 'ON BASE' };
+// HYPE is the money on HyperEVM (2026-10-07). A $5 trade is ~0.05 HYPE and its P/L often under 0.0001, so it is printed
+// like ETH. Missing from this list, a HyperEVM card fell back to the default and said SOL (the operator's HASHFATS trip).
+const CURRENCIES = new Set(['SOL', 'USDC', 'BNB', 'ETH', 'HYPE']);
+const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN', robinhood: 'ON ROBINHOOD', base: 'ON BASE', hyperevm: 'ON HYPEREVM' };
 // Trailing zeros dropped: "0.002", not "0.002000", and a flat position is "0".
 const eth = (n) => (Math.abs(n) >= 1 ? n.toFixed(3) : Math.abs(n) >= 0.01 ? n.toFixed(4) : n.toFixed(6))
   .replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
@@ -81,7 +83,7 @@ export async function GET(req) {
   const usd = cur === 'USDC';
   const chainLabel = CHAIN_LABELS[String(q.get('chain') || '').toLowerCase()] || null;
   // An amount with its unit, unsigned: "$0.50" or "0.0042 BNB".
-  const money = (n) => (usd ? dollars(n) : (cur === 'ETH' ? eth(n) : sol(n)) + ' ' + cur);
+  const money = (n) => (usd ? dollars(n) : (cur === 'ETH' || cur === 'HYPE' ? eth(n) : sol(n)) + ' ' + cur);
 
   const pl = received + holding - spent;
   const up = pl >= 0;
