@@ -201,8 +201,9 @@ async function prepare(body) {
   if (websiteMode === 'custom') socials.website = String(s.website || '').trim();
   for (const k of ['twitter', 'telegram', 'website']) if (!oneLink(socials[k])) return bad(k + ' must be one full link');
   if (body.withGame !== true) return bad('this route launches a coin with its game; the coin alone is launched from the wallet directly');
-  const poolFee = [10000, 20000].includes(Number(body.poolFee)) ? Number(body.poolFee) : null;
-  if (!poolFee) return bad('poolFee must be 10000 (1%) or 20000 (2%)');
+  // ⛔ FIXED AT 1%, as on every chain (operator, 2026-10-08). Signal also offers 2%; this page never uses it.
+  const poolFee = Number(body.poolFee || 10000) === 10000 ? 10000 : null;
+  if (!poolFee) return bad('the pool fee is fixed at 1% (10000)');
   const insanity = body.insanity === true;
   if (!WEI_RE.test(String(body.firstBuyWei || '')) || !WEI_RE.test(String(body.fuelWei || '0'))) return bad('firstBuyWei and fuelWei must be whole wei');
   const firstBuy = BigInt(body.firstBuyWei);

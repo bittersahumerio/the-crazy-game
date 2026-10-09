@@ -164,7 +164,8 @@ export default function LaunchHyperevmPage() {
   const [pricedFloor, setPricedFloor] = useState(null);
   // Signal's live terms (opening market cap, default pool fee), read from its own API; the pool fee defaults to its.
   const [terms, setTerms] = useState(null);
-  useEffect(() => { padTerms().then((x) => { setTerms(x); setForm((f) => ({ ...f, poolFee: x.feeTier })); }); }, []);
+  // ⛔ The pool fee is NOT taken from Signal's default: it is fixed at 1% here, as on every chain (operator, 2026-10-08).
+  useEffect(() => { padTerms().then(setTerms); }, []);
   // The contract's minimum bets in HYPE wei, and whether this chain can roll Insanity's die (null = not known yet).
   const [minBetNative, setMinBetNative] = useState(MIN_BET_NATIVE_DEPLOYED);
   const [minBetInsanity, setMinBetInsanity] = useState(MIN_BET_INSANITY_DEPLOYED);
@@ -745,7 +746,7 @@ export default function LaunchHyperevmPage() {
     { label: 'PLATFORM FEE', tip: 'Coins launched from this page get the 4% launch tier, written before the game is created.', value: form.allow5 ? '4% (5% if the tier fails)' : '4%' },
     { label: 'BOT', value: `${BOT_NAME[form.bot]} · ${form.winningsPolicy === 'pay_host' ? 'pays you' : form.winningsPolicy}` },
     { label: 'BOT SEED + FUEL', tip: 'The seed is the bot’s gas floor, always sent, so it can always act. Fuel on top is what it buys the coin with.', value: fuelBets > 0n ? `${eth(provision)} · ≈ ${fuelBets} bets` : eth(provision) },
-    { label: 'POOL FEE', tip: 'Every buy and sale in the coin’s Project X pool pays it, fixed at launch. Project X keeps a seventh; of the rest 70% goes to the coin’s bot (it is the launcher) as fuel, 30% to Signal.', value: `${form.poolFee / 10000}% each way` },
+    { label: 'POOL FEE', tip: 'Every buy and sale in the coin’s Project X pool pays it, fixed at launch. Project X keeps a seventh; of the rest 70% goes to the coin’s bot (it is the launcher) as fuel, 30% to Signal.', value: '1% each way (fixed)' },
     { label: 'LAUNCH FEE', tip: 'Signal charges none: gas only.', value: 'none' },
     { label: 'YOU SEND THE BOT', tip: 'One transfer: the first buy, the bot’s gas seed and its fuel.', value: devBuy && devBuy > 0n ? eth(devBuy + provision) : '—' },
     { label: 'GAS (EXPECTED)', tip: 'Funding the bot, the pot’s approval and the game. The bot pays for the launch itself from its seed.', value: expectedGasWei === null ? '—' : eth(expectedGasWei, 8) },
@@ -869,21 +870,11 @@ export default function LaunchHyperevmPage() {
             </div>
 
             <div style={fieldStyle}>
-              <label style={labelStyle}>POOL FEE<Tooltip>Fixed at launch. Higher earns the coin&apos;s bot more per trade and costs traders more.</Tooltip></label>
-              <div style={{ display: 'flex', gap: '10px' }}>
-                {SIGNAL.feeTiers.map((f) => (
-                  <button key={f} type="button" disabled={busy} onClick={() => setForm((x) => ({ ...x, poolFee: f }))}
-                    style={{ flex: 1, padding: '10px', cursor: busy ? 'not-allowed' : 'pointer', fontFamily: 'inherit', fontSize: '14px',
-                      background: form.poolFee === f ? 'var(--accent)' : 'transparent', color: form.poolFee === f ? '#000' : 'var(--text-primary)',
-                      border: '1px solid ' + (form.poolFee === f ? 'var(--accent)' : 'var(--border)') }}>
-                    {f / 10000}%
-                  </button>
-                ))}
-              </div>
-              <div style={{ ...hintStyle, lineHeight: 1.7 }}>
-                Every buy and sale in the coin&apos;s pool pays it. Project X keeps a seventh; Signal&apos;s pad sends 70% of the rest to the
-                coin&apos;s bot (it is the launcher) as fuel, and keeps 30%. Signal pays the launcher forever, so once the game is over the
-                bot keeps forwarding those fees to you.
+              <label style={labelStyle}>TRADING FEE</label>
+              <div style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.7 }}>
+                Every buy and sale in the coin&apos;s pool pays a 1% fee. Project X keeps a seventh; Signal&apos;s pad sends 70% of the rest
+                to the coin&apos;s bot (it is the launcher) as fuel, and keeps 30%. Signal pays the launcher forever, so once the game is
+                over the bot keeps forwarding those fees to you. Not a field: it is fixed at 1% for coins launched here, as on every chain.
               </div>
             </div>
 
