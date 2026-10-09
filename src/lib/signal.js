@@ -132,3 +132,40 @@ export async function poolOf(token, poolFee) {
 }
 
 export const signalTokenUrl = (token) => SIGNAL.site + '/t/' + String(token).toLowerCase();
+
+// ── stage 2: the game's floors are priced in the coin's own pool, and the coin's bot is funded in plain HYPE ──────
+// Project X's QuoterV2 (a Uniswap V3 QuoterV2; 1 WHYPE → 90.8 USDT0 checked 2026-10-07). The contract cannot price a
+// Signal coin (no V2 pair) and enforces no floor on one, so the page prices them, as /launch/base does off Clanker's pool.
+const QUOTER = getAddress('0x239F11a7A3E08f2B8110D4CA9F6B95d4c8865258');
+const QUOTER_ABI = [{
+  type: 'function', name: 'quoteExactInputSingle', stateMutability: 'nonpayable',
+  inputs: [{ name: 'params', type: 'tuple', components: [
+    { name: 'tokenIn', type: 'address' }, { name: 'tokenOut', type: 'address' }, { name: 'amountIn', type: 'uint256' },
+    { name: 'fee', type: 'uint24' }, { name: 'sqrtPriceLimitX96', type: 'uint160' },
+  ] }],
+  outputs: [{ name: 'amountOut', type: 'uint256' }, { name: 'sqrtPriceX96After', type: 'uint160' },
+    { name: 'initializedTicksCrossed', type: 'uint32' }, { name: 'gasEstimate', type: 'uint256' }],
+}];
+
+/** How many of the coin `wei` of HYPE buys in its Signal pool right now (0n when it cannot be priced). */
+export async function quoteCoinForHype(token, wei, poolFee = 10000) {
+  try {
+    const { result } = await clientFor('hyperevm').simulateContract({
+      address: QUOTER, abi: QUOTER_ABI, functionName: 'quoteExactInputSingle',
+      args: [{ tokenIn: SIGNAL.whype, tokenOut: getAddress(token), amountIn: BigInt(wei), fee: Number(poolFee), sqrtPriceLimitX96: 0n }],
+    });
+    return BigInt(result[0]);
+  } catch (_) {
+    return 0n;
+  }
+}
+
+/** A plain HYPE transfer from the connected wallet (funding the coin's bot). Waits for the receipt. */
+export async function sendNative(provider, account, to, wei) {
+  if (!provider) throw new Error('Connect a wallet first.');
+  const wallet = createWalletClient({ account, chain: chainOf('hyperevm').viem, transport: custom(provider) });
+  const hash = await wallet.sendTransaction({ account, to: getAddress(to), value: BigInt(wei) });
+  const rc = await clientFor('hyperevm').waitForTransactionReceipt({ hash });
+  if (rc.status !== 'success') throw new Error('The transfer reverted on chain.');
+  return rc;
+}
