@@ -220,7 +220,8 @@ export const CHAINS = {
     nativeWrapper: '0x5555555555555555555555555555555555555555',
     // Measured on a HyperEVM fork (2026-10-07): createGame in HYPE 501,915, a first bet 154,424. All far under the 3M
     // normal block (only the game's own deployment needed a big block). No launch here yet.
-    gas: { approve: 60000n, bet: 280000n, create: 600000n },
+    // launch: a Signal open() simulated from a plain wallet 2026-10-08, 1,121,646; real ones 0.9-1.4M. Rounded up.
+    gas: { approve: 60000n, bet: 280000n, create: 600000n, launch: 1500000n },
     // The same contract as Arc's, Robinhood's and Base's, so the same reduced bands. In PERCENT, like the form.
     salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
     explorer: 'https://hyperevmscan.io',

@@ -33,7 +33,7 @@ const NAVS = {
   // Base (2026-10-05): launches go through Clanker (/launch/base, stage 1 from 2026-10-06: the coin only).
   base: { label: 'BASE', title: 'Base', games: '/base', create: '/base/create', launch: '/launch/base', extra: [] },
   // HyperEVM (2026-10-07): games first. Launching comes with Signal; until then `launch: null` hides the button.
-  hyperevm: { label: 'HYPE', title: 'HyperEVM', games: '/hyperevm', create: '/hyperevm/create', launch: null, extra: [] },
+  hyperevm: { label: 'HYPE', title: 'HyperEVM', games: '/hyperevm', create: '/hyperevm/create', launch: '/launch/hyperevm', extra: [] },
 };
 // ⭐ WHICH CHAINS THIS SITE SHOWS. NEXT_PUBLIC_CHAINS lists them ("sol,arc" in production until BSC is
 //    ported: operator, 2026-09-16, "at the start we only port arc and bnb later"). Unset shows every chain.
