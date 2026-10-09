@@ -28,6 +28,8 @@ const HOSTS = {
   robinhood: { coins: 'ETH or USDG', pad: 'pons' },
   // Base: WETH and USDC are curated; any coin Clanker v4's factory lists is a pad coin (2026-10-06, with /launch/base).
   base: { coins: 'ETH or USDC', pad: 'Clanker' },
+  // HyperEVM (2026-10-07): WHYPE and USDT0 are curated. No pad yet: Signal coins join when its launch flow is built.
+  hyperevm: { coins: 'HYPE or USDT0', pad: null },
 };
 
 const CURATED_ABI = parseAbi(['function curatedFeeBps(address) view returns (uint256)']);

@@ -99,6 +99,21 @@ export const robinhoodChain = defineChain({
  *    Chainlink VRF v2.5, so Insanity is offered: CreateGame asks the contract (vrfAvailable) rather than this file.
  * ✅ Multicall3 VERIFIED at the canonical address on Base (2026-10-05).
  */
+/**
+ * ⭐ HYPEREVM (999), Hyperliquid's EVM, whose gas is HYPE. HYPE wraps into WHYPE (0x5555…5555, a WETH9), so a game in the
+ *    chain's own coin takes plain HYPE (proved on a mainnet fork, 2026-10-07). Insanity is ON through Pyth Entropy (the
+ *    game's "VRF wrapper" is our EntropyVrfAdapter): CreateGame asks the contract (vrfAvailable), not this file.
+ * ⚠️ NOT rpc.hyperliquid.xyz/evm: 100 requests a minute per IP. ✅ Multicall3 at the canonical address (viem's hyperEvm).
+ */
+export const hyperevmChain = defineChain({
+  id: 999,
+  name: 'HyperEVM',
+  nativeCurrency: { name: 'HYPE', symbol: 'HYPE', decimals: 18 },
+  rpcUrls: { default: { http: ['https://hyperliquid-rpc.publicnode.com'] } },
+  blockExplorers: { default: { name: 'HyperEVMScan', url: 'https://hyperevmscan.io' } },
+  contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
+});
+
 export const baseChain = defineChain({
   id: 8453,
   name: 'Base',
@@ -189,6 +204,27 @@ export const CHAINS = {
     salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
     explorer: 'https://basescan.org',
     home: '/base',
+  },
+  hyperevm: {
+    key: 'hyperevm',
+    label: 'HyperEVM',
+    viem: hyperevmChain,
+    // ⛔ 0xA1e4…6fD4, deployed and verified 2026-10-07 from the deployer's nonce 5, so that it is new on every chain we
+    //    run (nonces 1–3 are Arc v1's, Base's and Robinhood's games): the ledger keys games by contract.
+    game: process.env.NEXT_PUBLIC_HYPEREVM_GAME_ADDRESS || '',
+    // Both answer CORS with *. publicnode first; nanoreth (purroofgroup) second.
+    rpcs: (process.env.NEXT_PUBLIC_HYPEREVM_RPC_URLS || 'https://hyperliquid-rpc.publicnode.com,https://rpc.purroofgroup.com')
+      .split(',').map((u) => u.trim()).filter(Boolean),
+    // WHYPE is both what the contract prices in and what HYPE wraps into (wrappedNative == nativeWrapper on chain).
+    wrapped: '0x5555555555555555555555555555555555555555',
+    nativeWrapper: '0x5555555555555555555555555555555555555555',
+    // Measured on a HyperEVM fork (2026-10-07): createGame in HYPE 501,915, a first bet 154,424. All far under the 3M
+    // normal block (only the game's own deployment needed a big block). No launch here yet.
+    gas: { approve: 60000n, bet: 280000n, create: 600000n },
+    // The same contract as Arc's, Robinhood's and Base's, so the same reduced bands. In PERCENT, like the form.
+    salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
+    explorer: 'https://hyperevmscan.io',
+    home: '/hyperevm',
   },
 };
 
