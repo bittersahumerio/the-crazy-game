@@ -108,6 +108,8 @@ export const robinhoodChain = defineChain({
 export const hyperevmChain = defineChain({
   id: 999,
   name: 'HyperEVM',
+  // A block a second: viem then polls a receipt every 500 ms instead of its 4 s default (operator, 2026-10-08).
+  blockTime: 1000,
   nativeCurrency: { name: 'HYPE', symbol: 'HYPE', decimals: 18 },
   rpcUrls: { default: { http: ['https://hyperliquid-rpc.publicnode.com'] } },
   blockExplorers: { default: { name: 'HyperEVMScan', url: 'https://hyperevmscan.io' } },

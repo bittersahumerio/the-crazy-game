@@ -14,7 +14,7 @@
 // ⚠️ createGame is open on chain, so this guards the create page. A game made against the contract directly is still
 //    listed, flagged (flagFor), because its players need the warning more than anyone.
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-import { getAddress, parseAbi, encodeFunctionData } from 'viem';
+import { getAddress, parseAbi, encodeFunctionData, keccak256 } from 'viem';
 import { chainOf, clientFor } from '@/lib/bnbGame';
 import { PORTAL } from '@/lib/flap';
 import { TOLLY } from '@/lib/tolly';
@@ -29,7 +29,7 @@ const HOSTS = {
   // Base: WETH and USDC are curated; any coin Clanker v4's factory lists is a pad coin (2026-10-06, with /launch/base).
   base: { coins: 'ETH or USDC', pad: 'Clanker' },
   // HyperEVM (2026-10-07): WHYPE and USDT0 are curated. No pad yet: Signal coins join when its launch flow is built.
-  hyperevm: { coins: 'HYPE or USDT0', pad: null },
+  hyperevm: { coins: 'HYPE or USDT0', pad: 'Signal' },
 };
 
 const CURATED_ABI = parseAbi(['function curatedFeeBps(address) view returns (uint256)']);
@@ -84,6 +84,18 @@ async function onPad(key, pub, token) {
     return ask(async () => {
       const [t] = await pub.readContract({ address: CLANKER.factory, abi: CLANKER_ABI, functionName: 'deploymentInfoForToken', args: [token] });
       return getAddress(t) === getAddress(token);
+    });
+  }
+  // ⭐ SIGNAL (HyperEVM): every coin its pad (0x6bfd…f531) launches runs the SAME 2,883-byte contract — no owner, no mint,
+  //    no pause; it answers pad() with the pad (checked on DUSTPAN, HYPE1, GRR, HTNT, HASHFATS, 2026-10-08). Both are
+  //    required: the code hash alone could be any deploy of that template, pad() alone could be any contract's claim.
+  //    A new Signal token template fails safe: unchecked until its hash is added here.
+  if (key === 'hyperevm') {
+    return ask(async () => {
+      const code = await pub.getCode({ address: token });
+      if (!code || code === '0x' || keccak256(code) !== '0xa87e19785e2ec12e27b54bd0a6671f14d5330e1c548f8e3c22fb9fa2d7e7bcdd') return false;
+      const p = await pub.readContract({ address: token, abi: parseAbi(['function pad() view returns (address)']), functionName: 'pad' });
+      return getAddress(p) === getAddress('0x6bfd6c6b7225985d01d4acf02575c2226cc1f531');
     });
   }
   if (key === 'robinhood') {
