@@ -267,7 +267,7 @@ async function bindLaunch(rec, txHash, waitMs = RECEIPT_WAIT_MS) {
   if (e && !fs.existsSync(dest)) {
     fs.mkdirSync(BOTS, { recursive: true, mode: 0o700 });
     const { launchId, ...rest } = e;
-    fs.writeFileSync(dest, JSON.stringify({ token: token.toLowerCase(), ...rest, launchId, poolFee: rec.poolFee, creator: rec.creator }, null, 2), { mode: 0o600, flag: 'wx' });
+    fs.writeFileSync(dest, JSON.stringify({ token: token.toLowerCase(), ...rest, launchId, poolFee: rec.poolFee, creator: rec.creator, launchTx: txHash, launchBlock: Number(rc.blockNumber) }, null, 2), { mode: 0o600, flag: 'wx' });
     fs.unlinkSync(pending);
   }
   return { ok: true };
@@ -319,6 +319,23 @@ async function launch(body) {
 }
 
 const DELIVERING = new Set();
+const FIRST_BUY = keccak256(toBytes('FirstBuy(address,address,uint256,uint256)'));
+
+/** The coins Signal filled for this coin's first buy (its FirstBuy event, buyer = the bot), or null before it is filled. */
+async function firstBuyFilled(token, buyer, launchTx) {
+  const from = launchTx ? (await pub.getTransactionReceipt({ hash: launchTx })).blockNumber : 0n;
+  const head = await pub.getBlockNumber();
+  const pad32 = (a) => '0x' + getAddress(a).slice(2).toLowerCase().padStart(64, '0');
+  // 1,000-block windows (publicnode's cap); the pool opens within a minute or two, so this is one or two calls.
+  for (let lo = from; lo <= head && lo < from + 200_000n; lo += 1000n) {
+    const hi = lo + 999n > head ? head : lo + 999n;
+    // Raw eth_getLogs: viem's getLogs filters by a decoded event, not by raw topics.
+    const logs = await pub.request({ method: 'eth_getLogs', params: [{
+      address: PAD, fromBlock: '0x' + lo.toString(16), toBlock: '0x' + hi.toString(16), topics: [FIRST_BUY, pad32(token), pad32(buyer)] }] });
+    if (logs && logs.length) return BigInt('0x' + String(logs[0].data).slice(66, 130));
+  }
+  return null;
+}
 
 /**
  * Once Signal's keeper has opened the pool, the first buy is filled into the bot: it hands every coin it holds to the
@@ -336,15 +353,21 @@ async function deliver(body) {
   try {
     const account = botAccountOf(rec);
     if (!account) return bad('the coin’s bot key is missing on this server', 500);
+    // ⭐ EXACTLY WHAT THE FIRST BUY FILLED, read off Signal's own FirstBuy(token, buyer, hypeIn, tokensOut) event, which the
+    //    keeper's pool opening emits (DUSTPAN: 0.2 HYPE → 3,527,651.53, the launcher's balance to the wei). Never "all the
+    //    bot holds": once the game runs, the bot buys this coin with its fuel and receives fee shares in it.
+    const filled = await firstBuyFilled(token, account.address, rec.launchTx);
+    if (filled === null) return bad('Signal has not filled the first buy yet — try again in a moment', 409);
     const held = BigInt(await pub.readContract({ address: token, abi: ERC20_ABI, functionName: 'balanceOf', args: [account.address] }));
-    if (held <= 0n) return bad('the first buy has not been filled into the bot yet — try again in a moment', 409);
-    const { request } = await pub.simulateContract({ account, address: token, abi: ERC20_ABI, functionName: 'transfer', args: [getAddress(rec.creator), held] });
+    const amount = held < filled ? held : filled;
+    if (amount <= 0n) return bad('the bot holds none of the first buy any more', 409);
+    const { request } = await pub.simulateContract({ account, address: token, abi: ERC20_ABI, functionName: 'transfer', args: [getAddress(rec.creator), amount] });
     const wallet = createWalletClient({ account, chain: hyperevm, transport: transport() });
     const hash = await wallet.writeContract(request);
     const rc = await pub.waitForTransactionReceipt({ hash, timeout: 60_000 });
     if (rc.status !== 'success') return bad('handing the coins over reverted', 502);
     const fresh = readRecord(rec.id);
-    Object.assign(fresh, { deliverTx: hash, deliveredWei: held.toString(), deliveredAt: new Date().toISOString(), pool: getAddress(poolAddr) });
+    Object.assign(fresh, { deliverTx: hash, deliveredWei: amount.toString(), deliveredAt: new Date().toISOString(), pool: getAddress(poolAddr) });
     writeJson(fileFor(rec.id), fresh);
     return Response.json({ ok: true, ...publicView(fresh) });
   } finally {
