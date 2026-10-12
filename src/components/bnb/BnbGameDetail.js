@@ -67,18 +67,22 @@ const dim = (base, disabled) => (disabled ? { ...base, opacity: 0.4, cursor: 'no
 const blockerNote = { fontSize: '12px', color: 'var(--status-warn-fg)' };
 
 
-export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' }) {
+// `v`: the game is on the chain's EARLIER contract v (contract history, 2026-10-11): read-only, but owed money is claimable.
+export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc', v = null }) {
   // ⚠️ The chain reaches every read, every write and every link from here. `ledger` is the one
   //    thing that is NOT per chain: the indexer runs for BSC only, so names, salvation history,
   //    bet times and settled figures are unavailable elsewhere and must show as unknown rather
   //    than as another chain's answer.
-  const c = chainOf(chain);
-  const onChain = chain;
+  // ⭐ CONTRACT HISTORY: 'arc@v2' reaches the earlier contract in every read, claim and explorer link (lib/bnbGame
+  //    chainOf); `chain` stays the plain key for the backend, the wallet and the launchpad routes.
+  const onChain = v ? chain + '@v' + v : chain;
+  const c = chainOf(onChain);
+  const readOnly = !!v;
   // ⭐ EVERY EVM CHAIN HAS A LEDGER NOW — one indexer process each, one shared database, rows kept
   //    apart by the contract column they were always keyed on. `chain` rides along on every call so
   //    the backend resolves the right deployment; it resolves through an allowlist, so a page
   //    cannot ask about a contract nobody deployed.
-  const ledgerQ = '?chain=' + encodeURIComponent(chain);
+  const ledgerQ = '?chain=' + encodeURIComponent(chain) + (v ? '&v=' + v : '');
   const wallet = useEvmWallet(chain);
   const { provider, account, onChain: onRightChain, wantChain } = wallet;
 
@@ -410,8 +414,14 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
   return (
     <>
 
+        {readOnly ? (
+          <div style={{ border: '1px solid var(--border)', padding: '10px 14px', margin: '10px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
+            <strong>V{v} CONTRACT.</strong> This game was played on {c.label}&apos;s earlier contract, before the game was
+            redeployed. It is kept here as it was: no new bets, but anything still owed can be claimed.
+          </div>
+        ) : null}
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap', margin: '10px 0 18px' }}>
-          <CoinTile chain={onChain} gameId={game.id} address={game.token.address} symbol={sym || String(game.id)}
+          <CoinTile chain={chain} v={v} gameId={game.id} address={game.token.address} symbol={sym || String(game.id)}
             style={{ width: '64px', height: '64px', borderRadius: '12px', overflow: 'hidden', background: 'var(--bg)',
               border: '1px solid var(--border)', flex: 'none', display: 'flex', alignItems: 'center',
               justifyContent: 'center', color: 'var(--accent)', fontFamily: 'var(--font-display)', fontSize: '22px' }} />
@@ -500,7 +510,8 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
               <span style={label}>{iWon ? 'YOU WON THIS GAME' : 'WON BY'}</span>
               {iWon ? null : <Addr value={game.lastBettor} chain={onChain} bot={houseBot} />}
             </div>
-            <Link href={c.home === '/bnb' ? '/win/bnb/' + game.id : c.home + '/' + game.id}
+            {/* ⚠️ /win/bnb reads the CURRENT BSC contract only, so an earlier contract's game links to its own page. */}
+            <Link href={c.home === '/bnb' && !v ? '/win/bnb/' + game.id : c.home + '/' + (v ? 'v' + v + '/' : '') + game.id}
               style={{ background: 'var(--accent)', color: '#000', padding: '10px 18px', textDecoration: 'none', fontWeight: 700, fontSize: '12px', letterSpacing: '0.08em' }}>
               {iWon ? 'SHARE YOUR WIN →' : 'SEE THE WIN CARD →'}
             </Link>
@@ -533,7 +544,7 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
                 {account ? (
                   <div
                     onClick={() => {
-                      const url = window.location.origin + c.home + '/' + gameId + '?ref=' + account.toLowerCase();
+                      const url = window.location.origin + c.home + '/' + (v ? 'v' + v + '/' : '') + gameId + '?ref=' + account.toLowerCase();
                       // ⚠️ clipboard.writeText needs a secure context and can reject. The fallback
                       // keeps the link reachable on plain http, which is how staging is served.
                       const done = () => { setCopied(true); setTimeout(() => setCopied(false), 2000); };
@@ -753,7 +764,7 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0 }}>
         {/* ── not open yet: the deployment's OPEN_DELAY ── */}
-        {phase.key === 'opening' ? (
+        {!readOnly && phase.key === 'opening' ? (
           <div style={box}>
             <span style={label}>PLACE A BET</span>
             <div style={{ fontSize: '14px', color: 'var(--text-secondary)', marginTop: '8px', lineHeight: 1.6 }}>
@@ -763,7 +774,7 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
           </div>
         ) : null}
         {/* ── place a bet ── */}
-        {phase.key === 'running' ? (
+        {!readOnly && phase.key === 'running' ? (
           <div style={box}>
             <span style={label}>PLACE A BET</span>
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', marginTop: '8px' }}>
@@ -973,10 +984,11 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc' 
                 const nativeGame = own.includes(String(game.token.address).toLowerCase());
                 return (
                   <div>
-                    <span style={label}>{nativeGame || !sym ? 'IN TELEGRAM' : `NEED ${sym}?`}</span>
-                    <a href={walletBotLink(`${onChain}_g${gameId}`)} target="_blank" rel="noopener noreferrer"
+                    <span style={label}>{readOnly || nativeGame || !sym ? 'IN TELEGRAM' : `NEED ${sym}?`}</span>
+                    {/* An earlier contract's game opens as <chain>_g<id>v<v>, read-only in the wallet too. */}
+                    <a href={walletBotLink(`${chain}_g${gameId}${v ? 'v' + v : ''}`)} target="_blank" rel="noopener noreferrer"
                       style={{ color: 'var(--accent)', fontWeight: 600, textDecoration: 'none' }}>
-                      {nativeGame || !sym ? 'BET FROM OUR WALLET →' : `BET WITH ${native} IN OUR WALLET →`}
+                      {readOnly ? 'OPEN IN OUR WALLET →' : nativeGame || !sym ? 'BET FROM OUR WALLET →' : `BET WITH ${native} IN OUR WALLET →`}
                     </a>
                   </div>
                 );

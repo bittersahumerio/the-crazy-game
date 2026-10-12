@@ -10,18 +10,28 @@ import BnbGameDetail from '@/components/bnb/BnbGameDetail';
 import { chainOf } from '@/lib/bnbGame';
 
 export default function ChainGamePage({ chain = 'bsc' }) {
-  const { gameId } = useParams();
+  const params = useParams();
+  // ⭐ CONTRACT HISTORY: /arc/v2/3 (app/<chain>/[gameId]/[n]) is game 3 on Arc's EARLIER contract v2; /arc/3 is game 3 on
+  //    the current one. Anything else two segments deep is not a game.
+  const deep = params.n !== undefined;
+  const m = deep ? /^v(\d{1,3})$/.exec(String(params.gameId)) : null;
+  const v = m ? Number(m[1]) : null;
+  const gameId = deep ? params.n : params.gameId;
+  const bad = deep && (!m || !/^[0-9]{1,20}$/.test(String(params.n)) || !chainOf(chain + '@v' + v).game);
   const c = chainOf(chain);
 
   return (
     <>
       <Navbar />
       <main style={{ maxWidth: '1100px', margin: '0 auto', padding: '40px 24px' }}>
-        <ChainBanner chain={chain} />
+        {/* The staging banner names the contract this page reads: an earlier one for /<chain>/v<N>/<id>. */}
+        <ChainBanner chain={v && !bad ? chain + '@v' + v : chain} />
         <Link href={c.home} style={{ color: 'var(--text-muted)', fontSize: '12px', textDecoration: 'none' }}>
           ← all {c.viem.nativeCurrency.symbol} games
         </Link>
-        <BnbGameDetail gameId={gameId} chain={chain} />
+        {bad
+          ? <p style={{ color: 'var(--text-muted)', padding: '40px 0' }}>There is no such game on {c.label}.</p>
+          : <BnbGameDetail gameId={gameId} chain={chain} v={v} />}
       </main>
     </>
   );

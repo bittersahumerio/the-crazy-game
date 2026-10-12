@@ -31,13 +31,14 @@ export const PHASE_COLOR = {
 // ⚠️ `chain` reaches the GAME image only. The game picture is stored per (contract, gameId) —
 //    the backend's filename carries the contract for exactly that reason — while the coin image is
 //    keyed by token address, which is already unique per chain.
-export function CoinTile({ address, symbol, gameId, style, chain = 'bsc' }) {
+// `v`: the game is on that EARLIER contract of the chain (contract history), whose pictures are its own.
+export function CoinTile({ address, symbol, gameId, style, chain = 'bsc', v = null }) {
   // ⭐ A GAME'S OWN PICTURE FIRST, then the coin's art, then letters. The first is what the host
   //    uploads on /bnb/create (the Solana create page's GAME IMAGE, ported); its route answers 404
   //    when there is none, and that 404 is simply the cue to try the next source. Every step is our
   //    own origin, for the reason above.
   const srcs = [
-    gameId != null ? API + '/api/bnb/games/' + gameId + '/image?chain=' + encodeURIComponent(chain) : null,
+    gameId != null ? API + '/api/bnb/games/' + gameId + '/image?chain=' + encodeURIComponent(chain) + (v ? '&v=' + v : '') : null,
     // A Base coin is read on Base (Clanker keeps its picture's link itself); every other chain keeps the BSC path.
     address ? API + '/api/bnb/coin/' + address + '/image' + (chain === 'base' ? '?chain=base' : '') : null,
   ].filter(Boolean);

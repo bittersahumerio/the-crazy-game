@@ -138,6 +138,9 @@ export const CHAINS = {
     nativeWrapper: process.env.NEXT_PUBLIC_BNB_WRAPPED || '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
     explorer: 'https://bscscan.com',
     home: '/bnb',
+    // ⭐ CONTRACT HISTORY: see chainOf. v3 (0xeC58…9303) is current. ⚠️ v1's games() is 25 words, not 26 (it predates
+    //    the per-game fee): its games are listed from the ledger but cannot be read from the chain with today's ABI.
+    earlier: [{ v: 1, game: '0x7dd4b6a2bf20860a25742d6522f1186e5ef38014' }, { v: 2, game: '0x8d955d18d540eec70fe5ac46caf911055b86750d' }],
   },
   arc: {
     key: 'arc',
@@ -162,6 +165,7 @@ export const CHAINS = {
     salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
     explorer: 'https://arc-scan.org',
     home: '/arc',
+    earlier: [{ v: 1, game: '0x5641d66f77dc1e15c0245a1c52575fb57d7d004b' }, { v: 2, game: '0x003912feb558f0dfb687b57020fad10f47c6a27f' }],
     // ⭐ OFFERED ON THE CREATE PAGE WHETHER OR NOT THEY HAVE HOSTED A GAME YET (operator, 2026-09-17: "add Tolly").
     //    TOLLY has a TOLLY/USDC pool at the 1% tier, so a game's fees in it can be sold like any other coin's.
     featured: ['0xbc43ce8dec648ea298c4275559b81d6261c90b67'],
@@ -185,6 +189,8 @@ export const CHAINS = {
     salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
     explorer: 'https://robinhoodchain.blockscout.com',
     home: '/robinhood',
+    // ⛔ NEVER 0x5641…004B here: that address's games are Arc v1's (see the comment on `game` above).
+    earlier: [{ v: 1, game: '0xb0a4c8ef1c583c3380d4a28ca0ae06041dd5b70f' }],
   },
   base: {
     key: 'base',
@@ -206,6 +212,7 @@ export const CHAINS = {
     salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
     explorer: 'https://basescan.org',
     home: '/base',
+    earlier: [{ v: 1, game: '0xcf194179ae57aed50af88980a58dbfbd41aab8a9' }],
   },
   hyperevm: {
     key: 'hyperevm',
@@ -228,10 +235,26 @@ export const CHAINS = {
     salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
     explorer: 'https://hyperevmscan.io',
     home: '/hyperevm',
+    earlier: [{ v: 1, game: '0xa1e435bc90ead3c997b949a72873816fcc516fd4' }],
   },
 };
 
-export const chainOf = (key) => CHAINS[key] || CHAINS.bsc;
+/**
+ * ⭐ CONTRACT HISTORY (operator, 2026-10-11: "ofc #2, and we shall do it for every chain"). A redeploy restarts game ids
+ *    at 1, so each chain keeps its EARLIER contracts in `earlier`, numbered for good: a v is part of a public link
+ *    (/arc/v2/3). A key 'arc@v2' is that contract — the same chain, RPCs and explorer, another address — so every read
+ *    and every claim below reaches it unchanged, and `readOnly` tells a page not to offer a bet. An entry equal to the
+ *    chain's current address is skipped, so the contract about to be replaced can be listed before the switch.
+ *    Kept in step with the backend (routes/bnb.js EARLIER_CONTRACTS) and the wallet bot (src/evm.js `earlier`).
+ */
+const earlierOf = (c) => (c.earlier || []).filter((e) => e.game !== String(c.game || '').toLowerCase());
+export const chainOf = (key) => {
+  const m = /^([a-z]+)@v(\d{1,3})$/.exec(String(key || ''));
+  if (!m) return CHAINS[key] || CHAINS.bsc;
+  const base = CHAINS[m[1]] || CHAINS.bsc;
+  const e = earlierOf(base).find((x) => x.v === Number(m[2]));
+  return { ...base, game: e ? e.game : '', v: Number(m[2]), readOnly: true };
+};
 
 // ⭐ STAGING SHOWS WHAT PRODUCTION HIDES. NEXT_PUBLIC_STAGING=1 on staging only: the mainnet warning banner, and the
 //    [TEST] games and the coins that only ever hosted them. Production leaves it unset.
@@ -253,6 +276,7 @@ export const chainKeys = () => Object.keys(CHAINS).filter((k) => CHAINS[k].game)
 const _clients = new Map();
 /** One client per chain, built once. `bsc` reuses the module's own, unchanged. */
 export function clientFor(key = 'bsc') {
+  key = String(key).split('@')[0];          // 'arc@v2', an earlier contract, is the same chain: one client per chain
   if (key === 'bsc') return publicClient;
   if (!_clients.has(key)) {
     const c = chainOf(key);

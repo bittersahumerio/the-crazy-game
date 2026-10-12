@@ -92,8 +92,12 @@ function gameOf(row, token, now, chain) {
     jackpotClaimed: row.jackpot_claimed === true, salvadorMode: Number(row.salvador_mode || 0),
     salvationPendingNum: big(row.salvation_pending_num), salvationLastActivity: big(row.salvation_last_activity),
     jackpot: big(row.jackpot), opensAt: big(row.opens_at),
+    // ⭐ An EARLIER contract's game (contract history): its own link (/arc/v2/3) and its own keys, because ids restart.
+    v: row.v || null,
   };
 }
+/** A game's key in this page's maps and lists: ids restart with every contract, so 'v2:3' and '3' are different games. */
+const keyOf = (v, id) => (v ? 'v' + v + ':' : '') + String(id);
 
 export default function GamesList({ chain = 'bsc' }) {
   const c = chainOf(chain);
@@ -121,6 +125,8 @@ export default function GamesList({ chain = 'bsc' }) {
       // ENDING SOON: the nearest clock first while games run; once they have ended, the most recent first.
       order: sort === 'ending' && tab === 'live' ? 'ASC' : 'DESC',
       limit: String(PAGE_SIZE), offset: String(offset),
+      // ⭐ ENDED includes the chain's EARLIER contracts (contract history, 2026-10-11), after the current one's games.
+      ...(tab === 'live' ? {} : { history: '1' }),
     });
     const r = await fetch(API + '/api/bnb/games?' + q.toString());
     const j = await r.json().catch(() => ({}));
@@ -128,9 +134,9 @@ export default function GamesList({ chain = 'bsc' }) {
     const now = Number(j.now) || Math.floor(Date.now() / 1000);
     const rows = j.games || [];
     const tokens = await Promise.all(rows.map((row) => tokenOf(row.token, chain)));
-    setNames((m) => ({ ...m, ...Object.fromEntries(rows.filter((x) => x.name).map((x) => [String(x.game_id), x.name])) }));
+    setNames((m) => ({ ...m, ...Object.fromEntries(rows.filter((x) => x.name).map((x) => [keyOf(x.v, x.game_id), x.name])) }));
     setSettled((m) => ({ ...m, ...Object.fromEntries(rows.filter((x) => x.final_jackpot != null)
-      .map((x) => [String(x.game_id), { winner: x.winner, final_jackpot: x.final_jackpot }])) }));
+      .map((x) => [keyOf(x.v, x.game_id), { winner: x.winner, final_jackpot: x.final_jackpot }])) }));
     setTotal(Number(j.total) || 0);
     setCounts(j.counts ? { live: j.counts.active, ended: j.counts.ended } : null);
     return rows.map((row, i) => gameOf(row, tokens[i], now, chain));
@@ -242,18 +248,19 @@ export default function GamesList({ chain = 'bsc' }) {
               const sym = symbolOf(g.token, chain);
               const dec = g.token.decimals;
               const done = phase.key === 'finished';
-              const fin = settled[String(g.id)] || null;
-              const title = names[String(g.id)] || (sym ? sym + ' GAME' : 'GAME #' + String(g.id).padStart(4, '0'));
+              const k = keyOf(g.v, g.id);
+              const fin = settled[k] || null;
+              const title = names[k] || (sym ? sym + ' GAME' : 'GAME #' + String(g.id).padStart(4, '0'));
               return (
-                <div key={g.id} style={cardBox}
+                <div key={k} style={cardBox}
                   onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.background = 'var(--bg-card-hover)'; }}
                   onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border)'; e.currentTarget.style.background = 'var(--bg-card)'; }}>
                   {/* A real link stretched OVER the card, as /games does it: the host's address below is a link
                       to the explorer, and a link inside a link is invalid HTML the parser tears apart. */}
-                  <Link href={`${c.home}/${g.id}`} aria-label={title} style={{ position: 'absolute', inset: 0, zIndex: 1 }} />
+                  <Link href={`${c.home}/${g.v ? 'v' + g.v + '/' : ''}${g.id}`} aria-label={title} style={{ position: 'absolute', inset: 0, zIndex: 1 }} />
                   <div style={{ padding: '24px' }}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', marginBottom: '20px', gap: '14px' }}>
-                      <CoinTile chain={chain} gameId={g.id} address={g.token.address} symbol={sym || String(g.id)} style={tile} />
+                      <CoinTile chain={chain} v={g.v} gameId={g.id} address={g.token.address} symbol={sym || String(g.id)} style={tile} />
                       <div style={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'space-between', gap: '10px' }}>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: '15px', color: 'var(--text-primary)', fontWeight: 600, marginBottom: '4px', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', wordBreak: 'break-word' }}>
@@ -263,6 +270,12 @@ export default function GamesList({ chain = 'bsc' }) {
                             <span style={{ fontSize: '10px', color: 'var(--text-muted)', letterSpacing: '0.08em' }}>
                               #{String(g.id).padStart(4, '0')}
                             </span>
+                            {g.v ? (
+                              <span title={'Played on ' + c.label + "'s earlier contract v" + g.v + ', before the game was redeployed'}
+                                style={{ fontSize: '9px', color: 'var(--text-muted)', border: '1px solid var(--border)', padding: '1px 5px', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
+                                V{g.v} CONTRACT
+                              </span>
+                            ) : null}
                             <TypeBadge kind={timerBadgeKind({ timer_mode: Number(g.timerMode) })} size={18} />
                             <TypeBadge kind={modeBadgeKind({ salvador_mode: Number(g.salvadorMode) })} size={18} />
                             {flags[String(g.token.address).toLowerCase()] ? (
