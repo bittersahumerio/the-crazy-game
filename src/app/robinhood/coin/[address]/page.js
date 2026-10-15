@@ -14,7 +14,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import { CoinTile, CopyAddr, PHASE_COLOR } from '@/components/bnb/ui';
-import { loadGames, tokenInfo, fmt, phaseOf, chainOf } from '@/lib/bnbGame';
+import { loadGames, loadEarlierGamesFor, tokenInfo, fmt, phaseOf, chainOf } from '@/lib/bnbGame';
 import { ponsTokenUrl, coinInfo } from '@/lib/pons';
 import { walletBotLink } from '@/lib/walletBot';
 
@@ -36,6 +36,9 @@ export default function RobinhoodCoinPage() {
   const [info, setInfo] = useState(null);
   const [onChain, setOnChain] = useState(null);    // what the coin itself says (pons getTokenInfo)
   const [games, setGames] = useState(null);
+  // ⭐ Its games on the chain's EARLIER contracts (contract history, 2026-10-16): the chain read above sees only the
+  //    current one, so these come from the ledger and follow the current games, each marked with its contract.
+  const [older, setOlder] = useState([]);
 
   // A launch id: find its coin and go there.
   useEffect(() => {
@@ -60,6 +63,7 @@ export default function RobinhoodCoinPage() {
     loadGames(CHAIN)
       .then((gs) => { if (live) setGames(gs.filter((g) => String(g.token.address).toLowerCase() === token)); })
       .catch(() => { if (live) setGames([]); });
+    loadEarlierGamesFor(CHAIN, token).then((gs) => { if (live) setOlder(gs); });
     return () => { live = false; };
   }, [token, isAddress]);
 
@@ -81,13 +85,15 @@ export default function RobinhoodCoinPage() {
   const symbol = (rec && rec.symbol) || (info && info.symbol) || '';
   const description = (rec && rec.description) || (onChain && onChain.description) || '';
   const liveGame = games && games.find((g) => phaseOf(g).key !== 'finished');
+  // The tile's picture: the live game's, else the newest game's, on whichever contract that was.
+  const tileGame = liveGame || (games && (games[0] || older[0]));
 
   return (
     <>
       <Navbar />
       <main style={{ maxWidth: '760px', margin: '0 auto', padding: '40px 24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '18px', flexWrap: 'wrap' }}>
-          <CoinTile chain={CHAIN} gameId={liveGame ? liveGame.id : (games && games[0] ? games[0].id : undefined)} address={token} symbol={symbol || '?'}
+          <CoinTile chain={CHAIN} gameId={tileGame ? tileGame.id : undefined} v={tileGame ? tileGame.v || null : null} address={token} symbol={symbol || '?'}
             style={{ width: '72px', height: '72px', borderRadius: '14px', overflow: 'hidden', background: 'var(--bg)', border: '1px solid var(--border)',
               display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', fontFamily: 'var(--font-display)', fontSize: '24px' }} />
           <div>
@@ -122,12 +128,20 @@ export default function RobinhoodCoinPage() {
         <div style={card}>
           <span style={label}>GAMES ON THIS COIN</span>
           {games === null ? <div style={{ color: 'var(--text-muted)', fontSize: '14px' }}>reading the chain…</div>
-            : games.length === 0 ? <div style={{ color: 'var(--text-muted)', fontSize: '14px' }}>No games on this coin yet.</div>
-            : games.map((g) => {
+            : games.length + older.length === 0 ? <div style={{ color: 'var(--text-muted)', fontSize: '14px' }}>No games on this coin yet.</div>
+            : games.concat(older).map((g) => {
               const ph = phaseOf(g);
               return (
-                <div key={g.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '10px 0', borderTop: '1px solid var(--border)', fontSize: '14px', flexWrap: 'wrap' }}>
-                  <Link href={'/robinhood/' + g.id} style={link}>Game #{g.id}</Link>
+                <div key={(g.v ? 'v' + g.v + ':' : '') + g.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', padding: '10px 0', borderTop: '1px solid var(--border)', fontSize: '14px', flexWrap: 'wrap' }}>
+                  <span style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <Link href={'/robinhood/' + (g.v ? 'v' + g.v + '/' : '') + g.id} style={link}>Game #{g.id}</Link>
+                    {g.v ? (
+                      <span title={'Played on ' + c.label + "'s earlier contract v" + g.v + ', before the game was redeployed'}
+                        style={{ fontSize: '9px', color: 'var(--text-muted)', border: '1px solid var(--border)', padding: '1px 5px', letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>
+                        V{g.v} CONTRACT
+                      </span>
+                    ) : null}
+                  </span>
                   <span style={{ color: PHASE_COLOR[ph.key] }}>{ph.label}</span>
                 </div>
               );

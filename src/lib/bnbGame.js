@@ -464,6 +464,30 @@ export async function loadGames(key = 'bsc') {
   return out.reverse();
 }
 
+/**
+ * ⭐ ONE COIN'S GAMES ON THE CHAIN'S EARLIER CONTRACTS (contract history, 2026-10-16), from the ledger. loadGames reads
+ *    the current contract only, so a coin page fed by it alone lost every game a redeploy left behind. Newest contract
+ *    first, each with its `v` (its page is /<chain>/v<N>/<id>) and the fields phaseOf reads, from the indexer's frozen
+ *    row. [] for a chain with no earlier contract, or when the ledger cannot be reached.
+ */
+export async function loadEarlierGamesFor(key, token) {
+  if (!earlierOf(chainOf(key)).length) return [];
+  try {
+    const q = new URLSearchParams({ chain: key, token: String(token), status: 'ended', history: '1', limit: '100' });
+    const r = await fetch(API + '/api/bnb/games?' + q);
+    if (!r.ok) return [];
+    const j = await r.json();
+    const big = (v) => (v == null ? 0n : BigInt(String(v).split('.')[0]));
+    return (j.games || []).filter((row) => row.v).map((row) => ({
+      id: Number(row.game_id), v: Number(row.v), chain: key, now: Number(j.now),
+      token: { address: row.token, symbol: '', name: '', decimals: Number(row.token_decimals ?? 18) },
+      isActive: row.is_active === true, jackpotClaimed: row.jackpot_claimed === true, lastBettor: row.last_bettor,
+      timerEnd: big(row.timer_end), opensAt: big(row.opens_at), poolBalance: big(row.pool_balance), jackpot: big(row.jackpot),
+      salvationPendingNum: big(row.salvation_pending_num), salvationLastActivity: big(row.salvation_last_activity),
+    }));
+  } catch { return []; }
+}
+
 export async function allowanceOf(token, owner, key = 'bsc') {
   if (!owner) return 0n;
   return clientFor(key).readContract({ address: token, abi: ERC20_ABI, functionName: 'allowance', args: [owner, chainOf(key).game] });
