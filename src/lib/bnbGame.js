@@ -138,9 +138,9 @@ export const CHAINS = {
     nativeWrapper: process.env.NEXT_PUBLIC_BNB_WRAPPED || '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c',
     explorer: 'https://bscscan.com',
     home: '/bnb',
-    // ⭐ CONTRACT HISTORY: see chainOf. v3 (0xeC58…9303) is current. ⚠️ v1's games() is 25 words, not 26 (it predates
+    // ⭐ CONTRACT HISTORY: see chainOf. v4 (0x16EA…3C57, the bounty fix, 2026-10-16) is current. ⚠️ v1's games() is 25 words, not 26 (it predates
     //    the per-game fee): its games are listed from the ledger but cannot be read from the chain with today's ABI.
-    earlier: [{ v: 1, game: '0x7dd4b6a2bf20860a25742d6522f1186e5ef38014' }, { v: 2, game: '0x8d955d18d540eec70fe5ac46caf911055b86750d' }],
+    earlier: [{ v: 1, game: '0x7dd4b6a2bf20860a25742d6522f1186e5ef38014' }, { v: 2, game: '0x8d955d18d540eec70fe5ac46caf911055b86750d' }, { v: 3, game: '0xec5846ee9b7e2a358b7cc7a663d20ce3937d9303' }],
   },
   arc: {
     key: 'arc',
