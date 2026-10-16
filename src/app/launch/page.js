@@ -26,7 +26,7 @@ import { getAssociatedTokenAddress } from '@solana/spl-token';
 import { BN } from '@coral-xyz/anchor';
 import {
   getProgram, getGamePda, getGameVaultPda, getBetPda, getTokenConfigPda,
-  getPlatformVaultPda, getHostFeeVaultPda, CONFIG_PDA,
+  getPlatformVaultPda, getHostFeeVaultPda, CONFIG_PDA, fundGameIx,
   OPERATOR_TREASURY, CUSTOM_TOKEN_ONBOARD_FEE_LAMPORTS,
 } from '@/lib/program';
 import Navbar from '@/components/Navbar';
@@ -284,7 +284,7 @@ export default function LaunchPage() {
       const b = parseFloat(form.salvadorBps), st = parseFloat(form.salvadorStepBps), c = parseFloat(form.salvadorCapBps);
       if (!(b >= 0.5 && b <= 1)) e.salvadorBps = 'Starting bounty must be between 0.5% and 1%';
       if (!(st >= 0.1 && st <= 0.5)) e.salvadorStepBps = 'Step increase must be between 0.1% and 0.5%';
-      if (!(c >= 2 && c <= 5)) e.salvadorCapBps = 'Cap must be between 2% and 5%';
+      if (!(c >= 2 && c <= 3)) e.salvadorCapBps = 'Cap must be between 2% and 3%';   // [v15] (v14 allowed 5%)
     }
     if (insanity) {
       if (roi < 50) e.roiPct = 'Insanity games need at least 50% ROI (keeps the per-bet VRF fee fair)';
@@ -500,13 +500,9 @@ export default function LaunchPage() {
           config: CONFIG_PDA, tokenConfig: getTokenConfigPda(mint), systemProgram: SystemProgram.programId,
         }).instruction();
 
-      const fundIx = await program.methods.fundGame()
-        .accounts({
-          game: gamePda, host: publicKey, tokenMint: mint, hostTokenAccount,
-          gameVault: getGameVaultPda(gamePda), hostFeeVault: getHostFeeVaultPda(gamePda),
-          platformVault: getPlatformVaultPda(mint), config: CONFIG_PDA,
-          tokenProgram, systemProgram: SystemProgram.programId, rent: SYSVAR_RENT_PUBKEY,
-        }).instruction();
+      // [v15] fund_game_ata once v15 is live (a pad coin's host fee goes to the host's own token account), else
+      // fund_game — lib/program.js fundGameIx reads which program is live.
+      const fundIx = await fundGameIx(program, connection, { gamePda, host: publicKey, mint, hostTokenAccount, tokenProgram });
 
       const ixs = [];
       if (onbJson.wasNewOnboard === true) {

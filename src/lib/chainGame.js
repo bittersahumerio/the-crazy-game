@@ -16,7 +16,7 @@
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 import { BorshAccountsCoder } from '@coral-xyz/anchor';
 import { Connection, PublicKey } from '@solana/web3.js';
-import idl from '../crazy_game_v11_idl.json';
+import idl from '../crazy_game_v15_idl.json';   // [v15]
 
 const RPC = process.env.NEXT_PUBLIC_RPC_URL;
 

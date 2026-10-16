@@ -11,6 +11,7 @@ import { SystemProgram, SYSVAR_RENT_PUBKEY, Transaction, PublicKey } from '@sola
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddress, createAssociatedTokenAccountIdempotentInstruction, createSyncNativeInstruction } from '@solana/spl-token';
 import { BN } from '@coral-xyz/anchor';
 import { getProgram, getGamePda, getGameVaultPda, getBetPda, CONFIG_PDA, getSelectableTokens, getTokenConfigPda, getPlatformVaultPda, getTokenInfo, INSANITY_MIN_ROI_PCT, OPERATOR_TREASURY, CUSTOM_TOKEN_ONBOARD_FEE_LAMPORTS, WSOL_MINT, getHostFeeVaultPda } from '@/lib/program';
+import { fundGameIx } from '@/lib/program';   // [v15]
 import { useRouter } from 'next/navigation';
 import { useAnchorWallet } from '@solana/wallet-adapter-react';
 import toast from 'react-hot-toast';
@@ -122,8 +123,8 @@ function pf(val) {
         e.salvadorBps = 'Starting bounty must be between 0.5% and 1%';
       if (!form.salvadorStepBps || st < 0.1 || st > 0.5)
         e.salvadorStepBps = 'Step increase must be between 0.1% and 0.5%';
-      if (!form.salvadorCapBps || c < 2 || c > 5)
-        e.salvadorCapBps = 'Cap must be between 2% and 5%';
+      if (!form.salvadorCapBps || c < 2 || c > 3)   // [v15] 2-3%, as the program now checks (v14 allowed 5%)
+        e.salvadorCapBps = 'Cap must be between 2% and 3%';
     }
 
     const deposit = pf(form.initialDeposit) || 0;
@@ -308,22 +309,9 @@ if (nameData.games.some(g => g.host === publicKey.toString())) {
           systemProgram: SystemProgram.programId,
         })
         .instruction();
-      const fundIx = await program.methods
-        .fundGame()
-        .accounts({
-          game: gamePda,
-          host: publicKey,
-          tokenMint: mint,
-          hostTokenAccount,
-          gameVault: gameVaultPda,
-          hostFeeVault: getHostFeeVaultPda(gamePda),
-          platformVault: platformVaultPda,
-          config: CONFIG_PDA,
-          tokenProgram,
-          systemProgram: SystemProgram.programId,
-          rent: SYSVAR_RENT_PUBKEY,
-        })
-        .instruction();
+      // [v15] fund_game_ata for a token game once v15 is live (the host fee goes to the host's own token account),
+      // fund_game otherwise — lib/program.js fundGameIx reads which program is live.
+      const fundIx = await fundGameIx(program, connection, { gamePda, host: publicKey, mint, hostTokenAccount, tokenProgram });
       // [v10] Build, sign, send, then HTTP-POLL confirm. The frontend RPC proxy has no WebSocket,
       // so sendAndConfirm's WS confirmation false-fails even when the tx lands. Poll instead.
       const ixs = [];
@@ -746,8 +734,8 @@ if (nameData.games.some(g => g.host === publicKey.toString())) {
                     {errors.salvadorStepBps && <div style={errorStyle}>{errors.salvadorStepBps}</div>}
                   </div>
                   <div>
-                    <label style={{ fontSize: '11px', color: 'var(--text-muted)', letterSpacing: '0.1em', marginBottom: '4px', display: 'block' }}>CAP % (2-5%)<Tooltip>Maximum the bounty can grow to. Hard-capped to keep salvation rewards from depleting the prize pool.</Tooltip></label>
-                    <input type="text" placeholder="e.g. 5" value={form.salvadorCapBps} onChange={e => set('salvadorCapBps', e.target.value)} style={inputStyle('salvadorCapBps')} />
+                    <label style={{ fontSize: '11px', color: 'var(--text-muted)', letterSpacing: '0.1em', marginBottom: '4px', display: 'block' }}>CAP % (2-3%)<Tooltip>Maximum the bounty can grow to. Hard-capped to keep salvation rewards from depleting the prize pool.</Tooltip></label>
+                    <input type="text" placeholder="e.g. 3" value={form.salvadorCapBps} onChange={e => set('salvadorCapBps', e.target.value)} style={inputStyle('salvadorCapBps')} />
                     {errors.salvadorCapBps && <div style={errorStyle}>{errors.salvadorCapBps}</div>}
                   </div>
                   <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Bounty starts at {form.salvadorBps || '?'}%, increases by {form.salvadorStepBps || '?'}% each save, capped at {form.salvadorCapBps || '?'}%</div>

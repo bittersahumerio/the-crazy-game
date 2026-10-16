@@ -52,8 +52,7 @@ export default function ClaroscuroPage() {
   const anchorWallet = useAnchorWallet();
   const { connection } = useConnection();
   const [defaultFee, setDefaultFee] = useState('');
-  const [tokenFeeAddr, setTokenFeeAddr] = useState('');
-  const [tokenFeeBps, setTokenFeeBps] = useState('');
+  // [v15] the token-fee box is gone: set_token_fee / remove_token_fee changed nothing since v10 and v15 deletes them.
   const [closeGameId, setCloseGameId] = useState('');
 
   const [wallets, setWallets] = useState(null);
@@ -204,30 +203,6 @@ export default function ClaroscuroPage() {
                 setDefaultFee('');
               } catch (e) { alert('Error: ' + e.message); }
             }}>SET DEFAULT FEE</button>
-          </div>
-          <div style={s.row}>
-            <input style={{ ...s.input, width: '280px' }} placeholder="Token mint address" value={tokenFeeAddr} onChange={e => setTokenFeeAddr(e.target.value)} />
-            <input style={{ ...s.input, width: '120px' }} placeholder="Fee bps" value={tokenFeeBps} onChange={e => setTokenFeeBps(e.target.value)} />
-            <button style={s.btn()} onClick={async () => {
-              try {
-                const program = getProgram(anchorWallet, connection);
-                await program.methods.setTokenFee(new PublicKey(tokenFeeAddr), parseInt(tokenFeeBps))
-                  .accounts({ config: CONFIG_PDA, admin: publicKey })
-                  .rpc();
-                alert('Token fee set');
-                setTokenFeeAddr(''); setTokenFeeBps('');
-              } catch (e) { alert('Error: ' + e.message); }
-            }}>SET TOKEN FEE</button>
-            <button style={s.btn('danger')} onClick={async () => {
-              try {
-                const program = getProgram(anchorWallet, connection);
-                await program.methods.removeTokenFee(new PublicKey(tokenFeeAddr))
-                  .accounts({ config: CONFIG_PDA, admin: publicKey })
-                  .rpc();
-                alert('Token fee removed');
-                setTokenFeeAddr('');
-              } catch (e) { alert('Error: ' + e.message); }
-            }}>REMOVE TOKEN FEE</button>
           </div>
         </div>
 
