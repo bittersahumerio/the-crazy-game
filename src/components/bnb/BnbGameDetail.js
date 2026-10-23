@@ -37,7 +37,7 @@ import {
   approve, placeBet, placeBetWithPermit, permitDomainFor,
   reserveRoi, reserveRoiWithSalvation, salvationFee, saviourFor, saviourAt,
   claimJackpot, claimBounty,
-  fmt, parse, pct, shortAddr, countdown, phaseOf, symbolOf, SALVADOR_MODES, chainOf,
+  fmt, parse, pct, shortAddr, countdown, phaseOf, symbolOf, SALVADOR_MODES, chainOf, gasCoinNeed, gasCoinText,
 } from '@/lib/bnbGame';
 import { CoinTile, Addr, CopyAddr, PHASE_COLOR } from '@/components/bnb/ui';
 import { flagFor } from '@/lib/evmAccept';
@@ -104,6 +104,8 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
   // The BREAKDOWN, not just the total: whether to send value depends on the native half alone,
   // because the payable path takes the whole stake from native and never touches the wrapper.
   const [spend, setSpend] = useState(null);
+  // ⛔ The gas coin, when the stake is another coin (gasCoinNeed): { need, have } on Arc for EURC / cirBTC, else null.
+  const [gasNeed, setGasNeed] = useState(null);
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
@@ -156,6 +158,7 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
         const s = await spendableOf(g.token.address, account, onChain);
         setBalance(s.spendable);
         setSpend(s);
+        setGasNeed(await gasCoinNeed(g.token.address, account, onChain).catch(() => null));
       }
     } catch (e) { setLoadError(e.shortMessage || e.message || String(e)); }
   }, [gameId, account]);
@@ -245,6 +248,11 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
   // ⚠️ NOT IN `blocker`: that also disables claim jackpot, pay out and claim bounty, and a big number
   //    typed into the stake box must never stop a winner collecting.
   const betTooBig = !!(spend && spend.reserve > 0n && wei > 0n && wei > spend.spendable);
+  // ⛔ AND THE GAS COIN (gasCoinNeed, 2026-10-23): a EURC or cirBTC bet on Arc is paid for in USDC, and a wallet with
+  //    none could press bet and hear it only from the wallet. Like betTooBig it holds back the bet and approve
+  //    buttons only — never a claim.
+  const gasShort = !!(account && gasNeed && gasNeed.have < gasNeed.need);
+  const gasSym = (c.viem && c.viem.nativeCurrency && c.viem.nativeCurrency.symbol) || 'ETH';
   // ⛔ AND NO ALLOWANCE ON THAT PATH: the contract wraps into its OWN balance, so there is nothing
   //    for it to pull. This is the one case where the approve step below genuinely disappears
   //    rather than being deferred — see the long note on it, which explains why it cannot
@@ -793,8 +801,8 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                 // an interaction. For tokens with no permit at all (USDT, USDC, WBNB, CAKE,
                 // BUSD — measured) the one-time blanket approval below is the real answer.
                 <button
-                  style={dim(btn, !!blocker || wei <= 0n || betTooBig)}
-                  disabled={!!blocker || wei <= 0n || betTooBig}
+                  style={dim(btn, !!blocker || wei <= 0n || betTooBig || gasShort)}
+                  disabled={!!blocker || wei <= 0n || betTooBig || gasShort}
                   title="This token supports EIP-2612, so no approve transaction is needed"
                   onClick={() => run('bet', () => placeBetWithPermit(provider, account, game.id, wei, game.token.address, permit, onChain))}
                 >{busy === 'bet' ? 'betting…' : 'bet (no approval needed)'}</button>
@@ -815,15 +823,15 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                 //
                 // Revoking is the same button with 0, from any wallet's token-approval screen.
                 <button
-                  style={dim(btn, !!blocker || balance <= 0n)}
-                  disabled={!!blocker || balance <= 0n}
+                  style={dim(btn, !!blocker || balance <= 0n || gasShort)}
+                  disabled={!!blocker || balance <= 0n || gasShort}
                   title={'Approves your whole ' + sym + ' balance once, so every bet after this is a single signature'}
                   onClick={() => run('approve', () => approve(provider, account, game.token.address, balance, onChain))}
                 >{busy === 'approve' ? 'approving…' : 'approve ' + fmt(balance, dec) + ' — once, then just bet'}</button>
               ) : (
                 <button
-                  style={dim(btn, !!blocker || wei <= 0n || betTooBig)}
-                  disabled={!!blocker || wei <= 0n || betTooBig}
+                  style={dim(btn, !!blocker || wei <= 0n || betTooBig || gasShort)}
+                  disabled={!!blocker || wei <= 0n || betTooBig || gasShort}
                   title={payNative
                     ? 'Bets ' + sym + ' directly — one confirmation, no approval'
                     : isWrappedNative(game.token.address, onChain)
@@ -850,7 +858,7 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                   style={{ background: 'none', border: 'none', padding: 0, font: 'inherit',
                            fontSize: '12px', color: 'var(--text-muted)', textDecoration: 'underline',
                            cursor: balance > 0n ? 'pointer' : 'default', opacity: balance > 0n ? 1 : 0.5 }}
-                  disabled={!!blocker || balance <= 0n}
+                  disabled={!!blocker || balance <= 0n || gasShort}
                   title={'Approves your whole ' + sym + ' balance once — use this if the signature bet fails'}
                   onClick={() => run('approve', () => approve(provider, account, game.token.address, balance, onChain))}
                 >or approve once instead</button>
@@ -860,6 +868,12 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                 <span style={blockerNote}>
                   Too much: about {fmt(spend.reserve, dec)} {sym} has to stay for gas, so the most you can
                   stake is {fmt(spend.spendable, dec)} {sym}.
+                </span>
+              ) : null}
+              {gasShort ? (
+                <span style={blockerNote}>
+                  A bet in {sym} still needs about {gasCoinText(gasNeed.need, onChain, true)} {gasSym} for gas: on {c.label} the
+                  gas is paid in {gasSym}, and this wallet holds {gasCoinText(gasNeed.have, onChain)}. Add a little {gasSym} to bet.
                 </span>
               ) : null}
               {blocker ? <span style={blockerNote}>{blocker}</span> : null}

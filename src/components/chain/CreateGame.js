@@ -34,7 +34,7 @@ import {
   tokenInfo, allowanceOf, approve, createGame, gameCount, ABI,
   spendableOf, ensureWrappedFor, isWrappedNative, listableTokens, symbolOf,
   minBetFloor, insanityPoolFloor, feeBpsFor, vrfAvailable,
-  fmt as fmtUnits, parse, chainOf, clientFor, salvadorBandsOf, listedFloor,
+  fmt as fmtUnits, parse, chainOf, clientFor, salvadorBandsOf, listedFloor, gasCoinNeed, gasCoinText,
 } from '@/lib/bnbGame';
 import { coinMarket } from '@/lib/flap';
 import { acceptance, acceptedText } from '@/lib/evmAccept';
@@ -142,6 +142,8 @@ export default function CreateGame({
   // The BREAKDOWN, not just the total: deciding whether to send value needs the native half on its
   // own, because the payable path takes the whole stake from native and never touches the wrapper.
   const [spend, setSpend] = useState(null);
+  // ⛔ The gas coin, when the deposit is another coin (gasCoinNeed): { need, have } on Arc for EURC / cirBTC, else null.
+  const [gasNeed, setGasNeed] = useState(null);
   const [imageFile, setImageFile] = useState(null);
   const [imagePreview, setImagePreview] = useState(null);
   // ⭐ The launchpad's presets. A deposit read from the chain arrives after mount, so it fills the field
@@ -300,11 +302,22 @@ export default function CreateGame({
     spendableOf(token.address, account, onChain, 'create')
       .then((s) => { setBalance(s.spendable); setSpend(s); })
       .catch(() => {});
+    gasCoinNeed(token.address, account, onChain, 'create').then(setGasNeed).catch(() => setGasNeed(null));
   }, [token, account, loading]);
 
   const dec = token ? token.decimals : 18;
   // ⭐ symbolOf, not token.symbol: nobody holds "WBNB". They hold BNB.
   const sym = symbolOf(token, onChain);
+  // ⛔ ON ARC THE GAS IS USDC, WHATEVER THE DEPOSIT IS IN (2026-10-23). Said under the deposit as soon as the coin is
+  //    picked, and refused at submit, so a EURC host with no USDC hears it before the wallet does.
+  const gasSym = c.viem.nativeCurrency.symbol;
+  const gasShown = !!(account && token && gasNeed);
+  const gasShort = gasShown && gasNeed.have < gasNeed.need;
+  const gasNote = gasShort
+    ? `Hosting in ${sym} still needs about ${gasCoinText(gasNeed.need, onChain, true)} ${gasSym} in this wallet for gas: `
+      + `on ${c.label} the gas is paid in ${gasSym}, and this wallet holds ${gasCoinText(gasNeed.have, onChain)}. `
+      + `Add a little ${gasSym}, then create the game.`
+    : '';
   // The page's floor (a launch prices its own coin) or, for a listed coin, our own; ignored when the contract has a price.
   const poolPriced = pricedFloor || listedFl;
   const extFloor = !(floor && floor.priced) && poolPriced ? (insanity ? poolPriced.insanity : poolPriced.normal) || null : null;
@@ -431,6 +444,7 @@ export default function CreateGame({
           + `${fmtUnits(spend.reserve, dec)} of it for gas. The most you can deposit is ${fmtUnits(balance, dec)} ${sym}`
         : `Your balance is ${fmtUnits(balance, dec)} ${sym}, below the deposit`;
     }
+    if (gasShort && !e.initialDeposit) e.initialDeposit = gasNote;
 
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -775,6 +789,9 @@ export default function CreateGame({
                 style={inputStyle('initialDeposit')}
               />
               {errors.initialDeposit && <div style={errorStyle}>{errors.initialDeposit}</div>}
+              {!errors.initialDeposit && gasShown ? (gasShort
+                ? <div style={{ ...hintStyle, color: 'var(--status-warn-fg)' }}>{gasNote}</div>
+                : <div style={hintStyle}>Gas on {c.label} is paid in {gasSym}: about {gasCoinText(gasNeed.need, onChain, true)} {gasSym} to create this game, from the {gasCoinText(gasNeed.have, onChain)} {gasSym} in this wallet.</div>) : null}
             </div>
 
             <div style={fieldStyle}>

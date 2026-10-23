@@ -606,14 +606,53 @@ export async function gasReserveFor(token, key = 'bsc', action = 'bet') {
   const actionGas = BigInt(g[action] || g.bet || 0n);
   if (actionGas === 0n) return 0n;
   const units = BigInt(g.approve || 0n) + (actionGas * 13n) / 10n;
-  let maxFee;
-  try {
-    maxFee = BigInt((await clientFor(key).estimateFeesPerGas()).maxFeePerGas);
-  } catch (_) {
-    maxFee = BigInt(await clientFor(key).getGasPrice()) * 2n;   // no EIP-1559 answer: be generous
-  }
+  const maxFee = await maxFeeOf(key);
   const scale = 10n ** BigInt(Number(c.viem.nativeCurrency.decimals) - Number(c.nativeTokenDecimals));
   return (maxFee * units + scale - 1n) / scale;
+}
+
+/** The node's maxFeePerGas, or twice the gas price where the chain gives no EIP-1559 answer. */
+async function maxFeeOf(key) {
+  try {
+    return BigInt((await clientFor(key).estimateFeesPerGas()).maxFeePerGas);
+  } catch (_) {
+    return BigInt(await clientFor(key).getGasPrice()) * 2n;   // no EIP-1559 answer: be generous
+  }
+}
+
+/**
+ * ⛔ A COIN THAT IS NOT THE GAS COIN STILL NEEDS THE GAS COIN (2026-10-23). On Arc the gas is USDC, so a wallet holding
+ * only EURC or cirBTC can sign nothing: not the approve, not the create, not the bet. The page said so only after the
+ * wallet refused (CreateGame's parseError: "Not enough USDC in your wallet for gas"). This answers before the click.
+ *
+ * { need, have } in the native asset's own units (18 dp on Arc) where the chain's gas IS a token (nativeToken) and this
+ * coin is not it; null everywhere else. The gas coin itself is held back by gasReserveFor, and on every other chain
+ * the gas is the chain's own coin, which the wallet already asks for in its own words. `need` is gasReserveFor's
+ * bound for the same action: maxFee x (approve + action x 1.3).
+ */
+export async function gasCoinNeed(token, owner, key = 'bsc', action = 'bet') {
+  const c = chainOf(key);
+  if (!c.nativeToken || !token || !owner) return null;
+  if (String(token).toLowerCase() === String(c.nativeToken).toLowerCase()) return null;
+  const g = c.gas || {};
+  const actionGas = BigInt(g[action] || g.bet || 0n);
+  if (actionGas === 0n) return null;
+  const units = BigInt(g.approve || 0n) + (actionGas * 13n) / 10n;
+  const [maxFee, have] = await Promise.all([maxFeeOf(key), clientFor(key).getBalance({ address: owner })]);
+  return { need: maxFee * units, have: BigInt(have) };
+}
+
+/**
+ * A native amount for a sentence: two significant digits below 1, cents above. `up` rounds UP, for what is needed:
+ * "about 0.068" must never read as less than the wallet will be asked for.
+ */
+export function gasCoinText(wei, key = 'bsc', up = false) {
+  const n = Number(formatUnits(BigInt(wei), Number(chainOf(key).viem.nativeCurrency.decimals)));
+  if (!(n >= 0.0001)) return n > 0 && up ? '0.0001' : '0';   // dust reads as nothing, never as 1.2e-12
+  const round = up ? Math.ceil : Math.floor;
+  if (n >= 1) return (round(n * 100) / 100).toFixed(2);
+  const p = 10 ** (Math.floor(Math.log10(n)) - 1);
+  return String(Number((round(n / p) * p).toPrecision(2)));
 }
 
 export async function spendableOf(token, owner, key = 'bsc', action = 'bet') {
