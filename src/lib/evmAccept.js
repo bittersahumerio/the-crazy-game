@@ -24,7 +24,7 @@ import { CLANKER } from '@/lib/clanker';
 // What each chain says it takes, in words. The CHECK never reads this: it asks the contract and the pad.
 const HOSTS = {
   bsc: { coins: 'BNB or USDT', pad: 'flap' },
-  arc: { coins: 'USDC', pad: 'TOLLY' },
+  arc: { coins: 'USDC, EURC or cirBTC', pad: 'TOLLY' },
   robinhood: { coins: 'ETH or USDG', pad: 'pons' },
   // Base: WETH and USDC are curated; any coin Clanker v4's factory lists is a pad coin (2026-10-06, with /launch/base).
   base: { coins: 'ETH or USDC', pad: 'Clanker' },
@@ -123,6 +123,9 @@ export async function acceptance(token, key = 'bsc') {
   const c = chainOf(key);
   const done = (r) => { if (!r.retry) cache.set(ck, r); return r; };
   if ([c.wrapped, c.nativeToken].filter(Boolean).some((a) => getAddress(a) === t)) return done({ ok: true, kind: 'native' });
+  // ⭐ LISTED BY US (lib/bnbGame CHAINS.<chain>.listed): Circle's EURC and cirBTC on Arc, 2026-10-23 — the contract's
+  //    curated list is fixed at deploy, so the chain config carries them. Answered without a call, like the chain's coin.
+  if ((c.listed || []).some((x) => getAddress(x.address) === t)) return done({ ok: true, kind: 'listed' });
   if (!c.game) return done({ ok: false, why: `There is no game on ${c.label} yet.`, retry: false });
   // ⚠️ ASKED UP TO THREE TIMES. Robinhood's public RPC answers 429 in bursts, and the launch page embeds the create
   //    form with its coin preset: there is no address box to retype, so one unlucky read would strand a host who

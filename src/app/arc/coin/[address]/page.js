@@ -13,7 +13,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import { CoinTile, CopyAddr, PHASE_COLOR } from '@/components/bnb/ui';
-import { loadGames, loadEarlierGamesFor, tokenInfo, fmt, phaseOf, chainOf } from '@/lib/bnbGame';
+import { loadGames, loadEarlierGamesFor, tokenInfo, fmt, phaseOf, chainOf, listedOf } from '@/lib/bnbGame';
 import { tollyTokenUrl } from '@/lib/tolly';
 import { walletBotLink } from '@/lib/walletBot';
 
@@ -77,7 +77,8 @@ export default function ArcCoinPage() {
           ) : null}
           <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center', fontSize: '13px' }}>
             <CopyAddr value={token} title="Click to copy the coin address" />
-            <a href={tollyTokenUrl(token)} target="_blank" rel="noreferrer" style={{ ...link, fontWeight: 700 }}>Trade on TOLLY ↗</a>
+            {/* A LISTED coin (EURC, cirBTC) is not TOLLY's: it trades on Uniswap, through our wallet below. */}
+            {!listedOf(CHAIN, token) && <a href={tollyTokenUrl(token)} target="_blank" rel="noreferrer" style={{ ...link, fontWeight: 700 }}>Trade on TOLLY ↗</a>}
             {/* ⭐ Our wallet, beside TOLLY: opens this coin's buy and sell screen in the bot. */}
             <a href={walletBotLink(`${CHAIN}_${token}`)} target="_blank" rel="noreferrer" style={{ ...link, fontWeight: 700 }}>Trade in our wallet ↗</a>
             <a href={c.explorer + '/token/' + token} target="_blank" rel="noreferrer" style={link}>Explorer ↗</a>

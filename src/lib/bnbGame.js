@@ -168,7 +168,20 @@ export const CHAINS = {
     earlier: [{ v: 1, game: '0x5641d66f77dc1e15c0245a1c52575fb57d7d004b' }, { v: 2, game: '0x003912feb558f0dfb687b57020fad10f47c6a27f' }],
     // ⭐ OFFERED ON THE CREATE PAGE WHETHER OR NOT THEY HAVE HOSTED A GAME YET (operator, 2026-09-17: "add Tolly").
     //    TOLLY has a TOLLY/USDC pool at the 1% tier, so a game's fees in it can be sold like any other coin's.
-    featured: ['0xbc43ce8dec648ea298c4275559b81d6261c90b67'],
+    //    EURC and cirBTC (2026-10-23): listed below, offered on the create page too.
+    featured: ['0xbc43ce8dec648ea298c4275559b81d6261c90b67',
+      '0xbef5f6d51cb62b58e6a8f77868681825c6fe21c1', '0x171a4217b86a807a64eb94757db6849fb4bdbaa0'],
+    // ⭐ CIRCLE'S COINS HOST GAMES TOO (operator, 2026-10-23: EURC and cirBTC, 3% via FeeTiers, minimum bets = USDC's in
+    //    dollars, their fees sold to USDC). Same issuer and contract code as Arc's USDC, which the game curates — but the
+    //    curated list is fixed at deploy, so they are LISTED here (listedOf): lib/evmAccept takes them, and since the
+    //    contract cannot price them (Arc has no DEX price source) their floors come from their own pool (listedFloor).
+    //    `fee` is the Uniswap V3 tier of the coin's real USDC pool on v3Factory; each also has a near-empty 1% pool.
+    //    Kept in step with the wallet bot (src/evm.js arcmain.hostTokens).
+    listed: [
+      { address: '0xbEf5f6d51CB62b58e6A8f77868681825C6fe21c1', symbol: 'EURC', fee: 500 },     // pool 0x6fd5…bFc1, 6 dp
+      { address: '0x171A4217b86A807A64eB94757Db6849fb4bDbAA0', symbol: 'cirBTC', fee: 100 },   // pool 0x8291…dB41, 8 dp
+    ],
+    v3Factory: '0xf0db7b58379503491d857dB50AC9ece64c653918',   // Uniswap V3 on Arc (a live TOLLY pool's factory())
   },
   robinhood: {
     key: 'robinhood',
@@ -248,6 +261,11 @@ export const CHAINS = {
  *    Kept in step with the backend (routes/bnb.js EARLIER_CONTRACTS) and the wallet bot (src/evm.js `earlier`).
  */
 const earlierOf = (c) => (c.earlier || []).filter((e) => e.game !== String(c.game || '').toLowerCase());
+/** A coin this chain LISTS to host games (its `listed` entry: address, symbol, pool fee), or null. */
+export const listedOf = (key, token) => {
+  const t = String(token || '').toLowerCase();
+  return (chainOf(key).listed || []).find((x) => x.address.toLowerCase() === t) || null;
+};
 export const chainOf = (key) => {
   const m = /^([a-z]+)@v(\d{1,3})$/.exec(String(key || ''));
   if (!m) return CHAINS[key] || CHAINS.bsc;
@@ -660,6 +678,53 @@ async function nativeConst(fnName, key = 'bsc') {
 }
 
 /** The min bet this token really has to clear, in TOKEN units. Same shape for every token. */
+const V3_FACTORY_ABI = [{ type: 'function', name: 'getPool', stateMutability: 'view',
+  inputs: [{ type: 'address' }, { type: 'address' }, { type: 'uint24' }], outputs: [{ type: 'address' }] }];
+const V3_POOL_ABI = [
+  { type: 'function', name: 'slot0', stateMutability: 'view', inputs: [], outputs: [
+    { name: 'sqrtPriceX96', type: 'uint160' }, { name: 'tick', type: 'int24' }, { name: 'observationIndex', type: 'uint16' },
+    { name: 'observationCardinality', type: 'uint16' }, { name: 'observationCardinalityNext', type: 'uint16' },
+    { name: 'feeProtocol', type: 'uint8' }, { name: 'unlocked', type: 'bool' } ] },
+  { type: 'function', name: 'token0', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+];
+const FLOOR_CONSTANTS_ABI = ['MIN_BET_NATIVE', 'MIN_BET_NATIVE_INSANITY', 'INSANITY_MIN_POOL_NATIVE'].map((name) => (
+  { type: 'function', name, stateMutability: 'view', inputs: [], outputs: [{ type: 'uint256' }] }));
+
+/**
+ * ⭐ A LISTED COIN'S FLOORS (EURC, cirBTC on Arc, 2026-10-23). The contract cannot price the coin, so it enforces none;
+ *    ours are the contract's own floors in dollars (Arc's constants are already USDC's 6-dp units) converted at the coin's
+ *    own Uniswap V3 pool — its listed tier, never the near-empty 1% pool — net of the pool fee: the same number the wallet
+ *    bot uses. { normal, insanity, insanityPool } as whole-coin strings, the shape CreateGame's pricedFloor takes; null
+ *    for a coin that is not listed or a pool that cannot be read. A spot price: Arc has no V3 quoter.
+ */
+export async function listedFloor(token, key = 'bsc') {
+  const host = listedOf(key, token);
+  const c = chainOf(key);
+  if (!host || !c.v3Factory || !c.wrapped || !c.game) return null;
+  const pub = clientFor(key);
+  const pool = await pub.readContract({ address: c.v3Factory, abi: V3_FACTORY_ABI, functionName: 'getPool', args: [host.address, c.wrapped, host.fee] });
+  if (/^0x0+$/i.test(pool)) return null;
+  const one = (functionName) => pub.readContract({ address: c.game, abi: FLOOR_CONSTANTS_ABI, functionName }).then(BigInt).catch(() => 0n);
+  const [slot0, token0, mn, mi, mp, info] = await Promise.all([
+    pub.readContract({ address: pool, abi: V3_POOL_ABI, functionName: 'slot0' }),
+    pub.readContract({ address: pool, abi: V3_POOL_ABI, functionName: 'token0' }),
+    one('MIN_BET_NATIVE'), one('MIN_BET_NATIVE_INSANITY'), one('INSANITY_MIN_POOL_NATIVE'),
+    tokenInfo(host.address, key),
+  ]);
+  const sqrt = BigInt(slot0[0]);
+  if (sqrt <= 0n) return null;
+  const usdcIs0 = String(token0).toLowerCase() === c.wrapped.toLowerCase();
+  const Q192 = 2n ** 192n;
+  const out = (amt) => {
+    const net = (amt * BigInt(1_000_000 - host.fee)) / 1_000_000n;
+    return usdcIs0 ? (net * sqrt * sqrt) / Q192 : (net * Q192) / (sqrt * sqrt);
+  };
+  const s = (x) => (x > 0n ? formatUnits(x, info.decimals) : null);
+  const normal = out(mn);
+  if (normal <= 0n) return null;
+  return { normal: s(normal), insanity: s(out(mi)), insanityPool: s(out(mp)) };
+}
+
 export async function minBetFloor(token, insanity, key = 'bsc') {
   const [wei, priced] = await clientFor(key).readContract(at('minBetFloorFor', [token, insanity], key));
   if (!isWrappedNative(token, key) || priced) {

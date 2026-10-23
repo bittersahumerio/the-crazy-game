@@ -34,7 +34,7 @@ import {
   tokenInfo, allowanceOf, approve, createGame, gameCount, ABI,
   spendableOf, ensureWrappedFor, isWrappedNative, listableTokens, symbolOf,
   minBetFloor, insanityPoolFloor, feeBpsFor, vrfAvailable,
-  fmt as fmtUnits, parse, chainOf, clientFor, salvadorBandsOf,
+  fmt as fmtUnits, parse, chainOf, clientFor, salvadorBandsOf, listedFloor,
 } from '@/lib/bnbGame';
 import { coinMarket } from '@/lib/flap';
 import { acceptance, acceptedText } from '@/lib/evmAccept';
@@ -128,6 +128,8 @@ export default function CreateGame({
   const [refusal, setRefusal] = useState(null);
   // BNB: { tokens, priced } from the contract. undefined while reading, null if the read failed.
   const [floor, setFloor] = useState(null);
+  // ⭐ A LISTED coin's floors (EURC, cirBTC on Arc): priced off its own pool, since the contract prices nothing for it.
+  const [listedFl, setListedFl] = useState(null);
   const [priceUsd, setPriceUsd] = useState(null);
   const [platformFeeBps, setPlatformFeeBps] = useState(null);
   const [poolFloor, setPoolFloor] = useState(null);
@@ -282,6 +284,10 @@ export default function CreateGame({
     insanityPoolFloor(t, onChain)
       .then((f) => { if (live) setPoolFloor(f); })
       .catch(() => { if (live) setPoolFloor(null); });
+    setListedFl(null);
+    listedFloor(t, onChain)
+      .then((f) => { if (live) setListedFl(f); })
+      .catch(() => {});
     return () => { live = false; };
   }, [tokenAddr, insanity]);
 
@@ -299,7 +305,9 @@ export default function CreateGame({
   const dec = token ? token.decimals : 18;
   // ⭐ symbolOf, not token.symbol: nobody holds "WBNB". They hold BNB.
   const sym = symbolOf(token, onChain);
-  const extFloor = !(floor && floor.priced) && pricedFloor ? (insanity ? pricedFloor.insanity : pricedFloor.normal) || null : null;
+  // The page's floor (a launch prices its own coin) or, for a listed coin, our own; ignored when the contract has a price.
+  const poolPriced = pricedFloor || listedFl;
+  const extFloor = !(floor && floor.priced) && poolPriced ? (insanity ? poolPriced.insanity : poolPriced.normal) || null : null;
   const floorUi = floor && floor.priced ? Number(floor.tokens) / 10 ** dec : extFloor ? Number(extFloor) : 0;
   const autoMinBet = useRef('');
   useEffect(() => {
@@ -307,7 +315,19 @@ export default function CreateGame({
     setForm((f) => (f.minBet && f.minBet !== autoMinBet.current ? f : { ...f, minBet: extFloor }));
     autoMinBet.current = extFloor;
   }, [extFloor]);
-  const fmt = (n) => Number(n).toLocaleString('en-US', { maximumFractionDigits: 6 });
+  // ⭐ Below 1, significant digits rather than six places (2026-10-23): cirBTC's floor is ~0.0000033, which six places
+  //    printed as 0.000003 — under the real floor, so a host who typed what was shown was refused.
+  const fmt = (n) => {
+    const x = Number(n);
+    return x > 0 && x < 1 ? x.toLocaleString('en-US', { maximumSignificantDigits: 6 }) : x.toLocaleString('en-US', { maximumFractionDigits: 6 });
+  };
+  // An example amount that clears a floor below 1: three significant digits, rounded UP.
+  const ceilSig = (x) => {
+    if (!(x > 0)) return 0;
+    if (x >= 1) return Math.ceil(x);
+    const p = 10 ** (2 - Math.floor(Math.log10(x)));
+    return Math.ceil(x * p) / p;
+  };
   const usd = (n) => (priceUsd != null && n > 0 ? ` (~$${(n * priceUsd).toFixed(2)})` : '');
   const wei = (s) => { try { return s ? parse(String(s).replace(',', '.'), dec) : null; } catch (_) { return null; } };
   const depositWei = wei(form.initialDeposit);
@@ -396,9 +416,9 @@ export default function CreateGame({
       //    to tokens it could not price, and this applied it to every token, so the page refused
       //    games the chain would have accepted. The absolute pool floor below is the real rule.
     }
-    if (insanity && depW && !(poolFloor && poolFloor.priced) && pricedFloor && pricedFloor.insanityPool
-      && wei(pricedFloor.insanityPool) && depW < wei(pricedFloor.insanityPool) && !e.initialDeposit) {
-      e.initialDeposit = `Insanity needs a starting pool of at least ${pricedFloor.insanityPool} ${sym} (0.01 ETH at this coin’s pool price)`;
+    if (insanity && depW && !(poolFloor && poolFloor.priced) && poolPriced && poolPriced.insanityPool
+      && wei(poolPriced.insanityPool) && depW < wei(poolPriced.insanityPool) && !e.initialDeposit) {
+      e.initialDeposit = `Insanity needs a starting pool of at least ${poolPriced.insanityPool} ${sym} (0.01 ETH at this coin’s pool price)`;
     }
     if (insanity && depW && poolFloor && poolFloor.priced && depW < poolFloor.tokens && !e.initialDeposit) {
       e.initialDeposit = `Insanity needs a starting pool of at least ${fmt(Number(poolFloor.tokens) / 10 ** dec)} ${sym}`;
@@ -696,6 +716,7 @@ export default function CreateGame({
                     Min bet{insanity ? ' (Insanity)' : ''}:{' '}
                     {floor === undefined ? '…'
                       : floor && floor.priced ? `${fmt(floorUi)} ${sym}${usd(floorUi)}`
+                      : floor && extFloor ? `${fmt(extFloor)} ${sym} (the real-money floor at this coin’s pool price)`
                       : floor ? 'no on-chain minimum, no price source knows this token (the anti-farming formula still applies)'
                       : 'could not be read right now (the contract still enforces it)'}
                   </div>
@@ -748,7 +769,7 @@ export default function CreateGame({
               <label style={labelStyle}>INITIAL DEPOSIT ({sym})<Tooltip>Funds the starting pool. Goes into the game, minus the host and platform fees. You only get it back if you win the game yourself.</Tooltip></label>
               <input
                 type="text"
-                placeholder={floorUi > 0 ? `e.g. ${fmt(Math.ceil(floorUi * 10))}` : 'e.g. 100'}
+                placeholder={floorUi > 0 ? `e.g. ${fmt(ceilSig(floorUi * 10))}` : 'e.g. 100'}
                 value={form.initialDeposit}
                 onChange={e => set('initialDeposit', e.target.value)}
                 style={inputStyle('initialDeposit')}
@@ -760,14 +781,15 @@ export default function CreateGame({
               <label style={labelStyle}>MINIMUM BET ({sym})<Tooltip>Smallest bet a player can place. Lower min bet means more action but easier to farm; higher means fewer bets but more meaningful ones.</Tooltip></label>
               <input
                 type="text"
-                placeholder={floorUi > 0 ? `e.g. ${fmt(Math.ceil(floorUi))}` : 'e.g. 1'}
+                placeholder={floorUi > 0 ? `e.g. ${fmt(ceilSig(floorUi))}` : 'e.g. 1'}
                 value={form.minBet}
                 onChange={e => set('minBet', e.target.value)}
                 style={inputStyle('minBet')}
               />
               {errors.minBet && <div style={errorStyle}>{errors.minBet}</div>}
               {token && floor && floor.priced && <div style={hintStyle}>On-chain minimum for {sym}: {fmt(floorUi)}{usd(floorUi)}</div>}
-              {token && floor && !floor.priced && <div style={hintStyle}>No on-chain minimum for {sym}: no price source knows this token.</div>}
+              {token && floor && !floor.priced && extFloor && <div style={hintStyle}>Minimum for {sym}: {fmt(extFloor)}, the real-money floor at this coin’s pool price.</div>}
+              {token && floor && !floor.priced && !extFloor && <div style={hintStyle}>No on-chain minimum for {sym}: no price source knows this token.</div>}
             </div>
 
             <div style={fieldStyle}>

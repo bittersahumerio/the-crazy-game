@@ -38,7 +38,8 @@ function compact(raw, dec) {
   if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e10 ? 0 : 1).replace(/\.0$/, '') + 'B';
   if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M';
   if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k';
-  return n.toLocaleString('en-US', { maximumFractionDigits: n > 0 && n < 1 ? 5 : 2 });
+  // Below 1, significant digits: a cirBTC minimum bet (~0.0000033, 8 dp) read as "0" with five places.
+  return n > 0 && n < 1 ? n.toLocaleString('en-US', { maximumSignificantDigits: 3 }) : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 const tile = {
   width: '100px', height: '100px', borderRadius: '16px', overflow: 'hidden', background: 'var(--bg)',
