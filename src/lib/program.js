@@ -187,31 +187,18 @@ export async function getSelectableTokens(connection) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-// [v15] HOW A GAME IS FUNDED depends on the program that is live. v15 (the in-place upgrade of this program) funds a
-// TOKEN game with fund_game_ata — the host fee goes straight to the host's own token account, the one their wallet
-// shows — and keeps fund_game (the per-game host-fee vault) for SOL games only. v14 has fund_game alone.
-// Which program is live: the upgradeable loader's ProgramData header records the slot of the last deploy, and v14
-// went live at slot 433,515,711 — any later deploy is v15. 45 bytes, read each time a game is created (rare), so a
-// page left open across the upgrade still picks the right instruction.
+// [v15] HOW A GAME IS FUNDED: a TOKEN game with fund_game_ata — the host fee goes straight to the host's own token
+// account, the one their wallet shows — and a SOL game with fund_game (the per-game host-fee vault). v15 has been the
+// only program since 2026-10-27; the version check that picked v14's fund_game for everything is gone.
 // ─────────────────────────────────────────────────────────────────────────────────────────────
-export const V14_DEPLOY_SLOT = 433515711n;
-const UPGRADEABLE_LOADER = new PublicKey('BPFLoaderUpgradeab1e11111111111111111111111');
 
-export async function liveProgramVersion(connection) {
-  const [programData] = PublicKey.findProgramAddressSync([PROGRAM_ID.toBuffer()], UPGRADEABLE_LOADER);
-  const a = await connection.getAccountInfo(programData, { dataSlice: { offset: 0, length: 45 } });
-  if (!a || a.data.length < 12) throw new Error('Could not read the game program — try again');
-  const d = new DataView(a.data.buffer, a.data.byteOffset, a.data.byteLength);
-  return d.getBigUint64(4, true) > V14_DEPLOY_SLOT ? 15 : 14;
-}
-
-/** fund_game or fund_game_ata, whichever the live program wants for this coin. hostTokenAccount is the host's ATA. */
+/** fund_game_ata for a token, fund_game for SOL. hostTokenAccount is the host's ATA. (`connection` is no longer read.) */
 export async function fundGameIx(program, connection, { gamePda, host, mint, hostTokenAccount, tokenProgram }) {
   const accounts = {
     game: gamePda, host, tokenMint: mint, hostTokenAccount, gameVault: getGameVaultPda(gamePda),
     platformVault: getPlatformVaultPda(mint), config: CONFIG_PDA, tokenProgram, systemProgram: SystemProgram.programId,
   };
-  if (!mint.equals(WSOL_MINT) && (await liveProgramVersion(connection)) >= 15) {
+  if (!mint.equals(WSOL_MINT)) {
     return program.methods.fundGameAta().accounts({ ...accounts, associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID }).instruction();
   }
   return program.methods.fundGame().accounts({ ...accounts, hostFeeVault: getHostFeeVaultPda(gamePda), rent: SYSVAR_RENT_PUBKEY }).instruction();
