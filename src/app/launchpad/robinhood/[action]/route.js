@@ -46,6 +46,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 import GAME_ABI from '@/lib/crazyGameAbi.json';
+import { readSmallJson, MAX_LOGO_URL } from '@/lib/readSmallJson';
 
 // ── Robinhood Chain, as measured ─────────────────────────────────────────────────────────────
 // ⚠️ lib/pons.js and lib/bnbGame.js are client modules; what these routes touch is repeated here deliberately, as in
@@ -189,6 +190,7 @@ async function prepare(body) {
   // ⛔ 3-30: the coin's name becomes its game's name, and the ledger refuses one outside that range.
   if (name.length < 3 || name.length > 30) return bad('name must be 3-30 characters');
   if (symbol.length < 1 || symbol.length > 10) return bad('symbol must be 1-10 characters');
+  if (logo.length > MAX_LOGO_URL) return bad('logo link is too long');
   if (!/^(ipfs:\/\/|https:\/\/)\S+$/.test(logo)) return bad('logo must be ipfs:// or https://');
   const description = String(body.description || '').trim();
   if (description.length > 500) return bad('description must be 500 characters or fewer');
@@ -410,8 +412,9 @@ export async function POST(req, ctx) {
   const { action } = await ctx.params;
   const fn = POSTS[action];
   if (!fn) return bad('unknown action', 404);
-  let body;
-  try { body = await req.json(); } catch (_) { return bad('invalid JSON body'); }
+  const read = await readSmallJson(req);   // ⛔ refused before it is parsed or stored: see lib/readSmallJson
+  if (read.error) return bad(read.error, read.status);
+  const body = read.body;
   try {
     return await fn(body || {});
   } catch (e) {

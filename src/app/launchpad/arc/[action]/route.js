@@ -38,6 +38,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 import GAME_ABI from '@/lib/crazyGameAbi.json';
+import { readSmallJson, MAX_LOGO_URL } from '@/lib/readSmallJson';
 
 // ── Arc, as measured ─────────────────────────────────────────────────────────────────────────
 // ⚠️ lib/bnbGame.js and lib/tolly.js are client modules; the addresses are repeated here deliberately and
@@ -174,6 +175,7 @@ async function prepare(body) {
     imageURI: String(m.imageURI || ''), website: String(m.website || ''),
     twitter: String(m.twitter || ''), telegram: String(m.telegram || ''),
   };
+  if (meta.imageURI.length > MAX_LOGO_URL) return bad('imageURI link is too long');
   if (!/^(ipfs:\/\/|https:\/\/)\S+$/.test(meta.imageURI)) return bad('imageURI must be ipfs:// or https://');
   for (const k of ['website', 'twitter', 'telegram']) if (meta[k].length > 200) return bad(k + ' is too long');
   // ⚠️ TOLLY stores no description, so it lives in this record and on our coin and game pages. Solana's limit.
@@ -361,8 +363,9 @@ export async function POST(req, ctx) {
   const { action } = await ctx.params;
   const fn = POSTS[action];
   if (!fn) return bad('unknown action', 404);
-  let body;
-  try { body = await req.json(); } catch (_) { return bad('invalid JSON body'); }
+  const read = await readSmallJson(req);   // ⛔ refused before it is parsed or stored: see lib/readSmallJson
+  if (read.error) return bad(read.error, read.status);
+  const body = read.body;
   try {
     return await fn(body || {});
   } catch (e) {

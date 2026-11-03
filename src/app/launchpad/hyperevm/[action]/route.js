@@ -39,6 +39,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 import GAME_ABI from '@/lib/crazyGameAbi.json';
+import { readSmallJson, MAX_LOGO_URL } from '@/lib/readSmallJson';
 
 // ── HyperEVM and Signal, as measured (lib/signal.js is a client module; what this touches is repeated here) ───────
 const PAD = getAddress('0x6bfd6c6b7225985d01d4acf02575c2226cc1f531');
@@ -193,6 +194,7 @@ async function prepare(body) {
   if (!ADDR_RE.test(creator)) return bad('creator must be an address');
   if (name.length < 3 || name.length > 30) return bad('name must be 3-30 characters');
   if (symbol.length < 1 || symbol.length > 10) return bad('symbol must be 1-10 characters');
+  if (logo.length > MAX_LOGO_URL) return bad('logo link is too long');
   if (!/^https:\/\/\S+$/.test(logo)) return bad('logo must be an https link');
   const description = String(body.description || '').trim();
   if (description.length > 500) return bad('description must be 500 characters or fewer');
@@ -470,8 +472,9 @@ export async function POST(req, ctx) {
   const { action } = await ctx.params;
   const fn = POSTS[action];
   if (!fn) return bad('unknown action', 404);
-  let body;
-  try { body = await req.json(); } catch (_) { return bad('invalid JSON body'); }
+  const read = await readSmallJson(req);   // ⛔ refused before it is parsed or stored: see lib/readSmallJson
+  if (read.error) return bad(read.error, read.status);
+  const body = read.body;
   try {
     return await fn(body || {});
   } catch (e) {
