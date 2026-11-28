@@ -19,6 +19,8 @@ import { chainOf, clientFor } from '@/lib/bnbGame';
 import { PORTAL } from '@/lib/flap';
 import { TOLLY } from '@/lib/tolly';
 import { PONS } from '@/lib/pons';
+import { LAUNCHPAD as TCG_LAUNCHPAD } from '@/lib/tcgLaunchpad';
+import TCG_LP_ABI from '@/lib/tcgLaunchpadAbi.json';
 import { CLANKER } from '@/lib/clanker';
 
 // What each chain says it takes, in words. The CHECK never reads this: it asks the contract and the pad.
@@ -30,6 +32,10 @@ const HOSTS = {
   base: { coins: 'ETH or USDC', pad: 'Clanker' },
   // HyperEVM (2026-10-07): WHYPE and USDT0 are curated. No pad yet: Signal coins join when its launch flow is built.
   hyperevm: { coins: 'HYPE or USDT0', pad: 'Signal' },
+  // Arbitrum (2026-11-15): WETH, USDC and ARB are curated. ⭐ THE PAD IS OUR OWN (2026-11-26): a coin TcgLaunchpad
+  //    launched (its curve exists there) is a fixed 1B supply with no owner, mint, pause or blacklist (contracts/
+  //    TcgToken.sol), and it is priced on its curve for its floors (lib/tcgLaunchpad curveFloor, CreateGame).
+  arbitrum: { coins: 'ETH, USDC or ARB', pad: 'The Crazy Game’s launchpad' },
 };
 
 const CURATED_ABI = parseAbi(['function curatedFeeBps(address) view returns (uint256)']);
@@ -96,6 +102,13 @@ async function onPad(key, pub, token) {
       if (!code || code === '0x' || keccak256(code) !== '0xa87e19785e2ec12e27b54bd0a6671f14d5330e1c548f8e3c22fb9fa2d7e7bcdd') return false;
       const p = await pub.readContract({ address: token, abi: parseAbi(['function pad() view returns (address)']), functionName: 'pad' });
       return getAddress(p) === getAddress('0x6bfd6c6b7225985d01d4acf02575c2226cc1f531');
+    });
+  }
+  // ⭐ OUR LAUNCHPAD (Arbitrum): it keeps a curve for every coin it launched and zeros for anything else.
+  if (key === 'arbitrum') {
+    return ask(async () => {
+      const cv = await pub.readContract({ address: TCG_LAUNCHPAD, abi: TCG_LP_ABI, functionName: 'curveOf', args: [token] });
+      return Boolean(cv && BigInt(cv.vToken) > 0n);
     });
   }
   if (key === 'robinhood') {

@@ -125,6 +125,22 @@ export const baseChain = defineChain({
   contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
 });
 
+/**
+ * ⭐ ARBITRUM ONE (42161), whose gas is ETH. Shaped like Base: ETH wraps into WETH (0x82aF…Bab1), so a game in the chain's
+ *    own coin takes plain ETH (proved on a mainnet fork, 2026-11-15), and it HAS Chainlink VRF v2.5, so Insanity is
+ *    offered: CreateGame asks the contract (vrfAvailable) rather than this file.
+ * ✅ Multicall3 at the canonical address (checked 2026-11-15). ~0.25 s blocks, so viem polls a receipt every 500 ms.
+ */
+export const arbitrumChain = defineChain({
+  id: 42161,
+  name: 'Arbitrum One',
+  blockTime: 250,
+  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  rpcUrls: { default: { http: ['https://arb1.arbitrum.io/rpc'] } },
+  blockExplorers: { default: { name: 'Arbiscan', url: 'https://arbiscan.io' } },
+  contracts: { multicall3: { address: '0xcA11bde05977b3631167028862bE2a173976CA11' } },
+});
+
 export const CHAINS = {
   bsc: {
     key: 'bsc',
@@ -249,6 +265,28 @@ export const CHAINS = {
     explorer: 'https://hyperevmscan.io',
     home: '/hyperevm',
     earlier: [{ v: 1, game: '0xa1e435bc90ead3c997b949a72873816fcc516fd4' }],
+  },
+  arbitrum: {
+    key: 'arbitrum',
+    label: 'Arbitrum',
+    viem: arbitrumChain,
+    // ⛔ 0x5E79…804B, deployed and verified 2026-11-15 from the deployer's nonce 9 (nonces 1–8 were burned: their addresses
+    //    are games and contracts on our other chains): the ledger keys games by contract.
+    game: process.env.NEXT_PUBLIC_ARBITRUM_GAME_ADDRESS || '',
+    // Both answer CORS (checked 2026-11-15). Arbitrum's own endpoint first; publicnode wants a token past the head.
+    rpcs: (process.env.NEXT_PUBLIC_ARBITRUM_RPC_URLS || 'https://arb1.arbitrum.io/rpc,https://arbitrum.drpc.org')
+      .split(',').map((u) => u.trim()).filter(Boolean),
+    // WETH is both what the contract prices in and what ETH wraps into (wrappedNative == nativeWrapper on chain).
+    wrapped: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
+    nativeWrapper: '0x82aF49447D8a07e3bd95BD0d56f35241523fBab1',
+    // Measured on an Arbitrum fork (2026-11-15): createGame in ETH 482,384, a first bet 160,308; Arbitrum adds its small
+    // L1 share as extra gas units, hence the margin. launch: Clanker deployToken there, 3.97M bare, 4.44-5.6M with a buy.
+    gas: { approve: 80000n, bet: 300000n, create: 650000n, launch: 6000000n },
+    // The same contract as Base's, so the same reduced bands. In PERCENT, like the form.
+    salvadorBands: { fixed: [0.5, 2], base: [0.5, 1], step: [0.1, 0.2], cap: [1, 2.5] },
+    explorer: 'https://arbiscan.io',
+    home: '/arbitrum',
+    earlier: [],
   },
 };
 

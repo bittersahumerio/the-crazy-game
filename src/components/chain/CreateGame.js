@@ -36,6 +36,7 @@ import {
   minBetFloor, insanityPoolFloor, feeBpsFor, vrfAvailable,
   fmt as fmtUnits, parse, chainOf, clientFor, salvadorBandsOf, listedFloor, gasCoinNeed, gasCoinText,
 } from '@/lib/bnbGame';
+import { curveFloor } from '@/lib/tcgLaunchpad';
 import { coinMarket } from '@/lib/flap';
 import { acceptance, acceptedText } from '@/lib/evmAccept';
 
@@ -133,6 +134,8 @@ export default function CreateGame({
   const [priceUsd, setPriceUsd] = useState(null);
   const [platformFeeBps, setPlatformFeeBps] = useState(null);
   const [poolFloor, setPoolFloor] = useState(null);
+  // How the gate let the coin in (lib/evmAccept: native, curated, listed, pad): an Arbitrum launchpad coin must be priced.
+  const [tokenKind, setTokenKind] = useState(null);
   // ⛔ null = not read yet or unreadable. Only an explicit false hides a game mode: a chain we
   //    could not ask keeps the full list, because hiding a mode on a failed read would quietly
   //    remove Insanity from BSC the first time an RPC hiccuped.
@@ -260,7 +263,7 @@ export default function CreateGame({
         //    launched on its pad. Refused here, saying what IS accepted, before a single amount is typed.
         const a = await acceptance(t, onChain);
         if (!a.ok) { if (live) { setToken(null); setRefusal(a.why); setTokenState('refused'); } return; }
-        if (live) { setToken(i); setTokenState('ok'); }
+        if (live) { setToken(i); setTokenKind(a.kind); setTokenState('ok'); }
       } catch (_) {
         if (live) { setToken(null); setTokenState('bad'); }
       }
@@ -287,7 +290,9 @@ export default function CreateGame({
       .then((f) => { if (live) setPoolFloor(f); })
       .catch(() => { if (live) setPoolFloor(null); });
     setListedFl(null);
-    listedFloor(t, onChain)
+    // ⭐ ARBITRUM (2026-11-26): a coin from our launchpad is priced on its own curve (lib/tcgLaunchpad curveFloor), as a
+    //    listed coin is on its pool: the contract can price neither, so the floors are ours.
+    (onChain === 'arbitrum' ? curveFloor(t) : listedFloor(t, onChain))
       .then((f) => { if (live) setListedFl(f); })
       .catch(() => {});
     return () => { live = false; };
@@ -375,6 +380,11 @@ export default function CreateGame({
       e.minBet = `Minimum bet is ${fmt(floorUi)} ${sym}`;
     else if (extFloor && wei(extFloor) && minW < wei(extFloor))
       e.minBet = `Minimum bet is ${extFloor} ${sym} — the real-money floor at this coin’s pool price`;
+    // ⛔ NEVER A LAUNCHPAD COIN WITHOUT ITS FLOOR: the contract enforces none on one, so a curve that could not be read
+    //    just now must refuse the game, not let it through with any minimum at all.
+    if (onChain === 'arbitrum' && tokenKind === 'pad' && !(floor && floor.priced) && !poolPriced) {
+      e.minBet = 'This coin’s price on the launchpad could not be read yet, so its minimum bet cannot be set. Try again in a moment.';
+    }
     if (pf(form.minBet) > pf(form.initialDeposit))
       e.minBet = 'Min bet cannot exceed initial deposit';
 

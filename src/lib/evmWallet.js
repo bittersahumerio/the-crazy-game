@@ -29,6 +29,7 @@ const EXPECTED = {
   robinhood: { id: 4663, hex: '0x1237', label: 'Robinhood Chain' },
   base: { id: 8453, hex: '0x2105', label: 'Base' },
   hyperevm: { id: 999, hex: '0x3e7', label: 'HyperEVM' },
+  arbitrum: { id: 42161, hex: '0xa4b1', label: 'Arbitrum One' },
 };
 const expect = (key) => EXPECTED[key] || EXPECTED.bsc;
 

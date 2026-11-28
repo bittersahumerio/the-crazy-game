@@ -248,6 +248,10 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
   // ⚠️ NOT IN `blocker`: that also disables claim jackpot, pay out and claim bounty, and a big number
   //    typed into the stake box must never stop a winner collecting.
   const betTooBig = !!(spend && spend.reserve > 0n && wei > 0n && wei > spend.spendable);
+  // ⛔ AND BELOW THE MINIMUM (2026-11-25): the contract refuses it (BelowMinBet), yet the page sent it anyway, so a
+  //    below-minimum ARB bet on Arbitrum opened the wallet and came back as a bare 'reverted'. Held back here instead,
+  //    with the minimum said, like betTooBig. The contract still checks; this only spares the round trip.
+  const betTooSmall = !!(game && game.minBet != null && wei > 0n && wei < BigInt(game.minBet));
   // ⛔ AND THE GAS COIN (gasCoinNeed, 2026-10-23): a EURC or cirBTC bet on Arc is paid for in USDC, and a wallet with
   //    none could press bet and hear it only from the wallet. Like betTooBig it holds back the bet and approve
   //    buttons only — never a claim.
@@ -394,6 +398,30 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
     : busy ? 'Waiting on the wallet…'
     : '';
 
+  // ⭐ THE CONTRACT'S OWN REFUSALS, IN WORDS (2026-11-25). viem decodes them, but for a custom error its shortMessage
+  //    is only: The contract function x reverted. The name (BelowMinBet, TimerExpired, ...) sits deeper in the error
+  //    chain, so e.walk() finds it. Only the actions on this page can hit these: bet, approve, the claims, payouts.
+  const TX_ERRORS = {
+    BelowMinBet: () => 'Below the minimum: this game takes bets of at least ' + fmt(game.minBet, dec) + ' ' + sym + '.',
+    GameOver: () => 'This game is over, so that is no longer possible.',
+    TimerExpired: () => 'The timer has run out, so this game takes no more bets.',
+    NotOpenYet: () => 'This game is not open for bets yet.',
+    NotYours: () => 'That belongs to another wallet: switch to the wallet that placed it.',
+    AlreadyDone: () => 'That has already been done.',
+    NotYet: () => 'Not yet: try again a little later.',
+    RoiNotReached: () => 'That bet has not reached its ROI yet.',
+    SafeERC20FailedOperation: () => 'The ' + sym + ' transfer failed: check the balance and the approval.',
+    NativeAmountMismatch: () => 'The amount sent did not match the bet.',
+    InsufficientFee: () => 'The randomness fee was not covered.',
+  };
+  const explainTxError = (e) => {
+    const hit = e && typeof e.walk === 'function' ? e.walk((x) => x && x.data && x.data.errorName) : null;
+    const name = hit && hit.data && hit.data.errorName;
+    if (name && TX_ERRORS[name]) { try { return TX_ERRORS[name](); } catch (_) { /* game not loaded yet: the name below */ } }
+    if (name) return 'The game contract refused it (' + name + ').';
+    return (e && (e.shortMessage || e.message)) || String(e);
+  };
+
   async function run(what, fn) {
     setErr(''); setNote(''); setBusy(what);
     try {
@@ -401,9 +429,8 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
       setNote(what + ' confirmed');
       await refresh();
     } catch (e) {
-      // simulateContract decodes the contract's own errors, so this is usually a real name like
-      // BelowMinBet or TimerExpired rather than a hex blob.
-      setErr(e.shortMessage || e.message || String(e));
+      // The contract's refusals in words (explainTxError above); anything else as the wallet or node said it.
+      setErr(explainTxError(e));
     } finally { setBusy(''); }
   }
 
@@ -801,8 +828,8 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                 // an interaction. For tokens with no permit at all (USDT, USDC, WBNB, CAKE,
                 // BUSD — measured) the one-time blanket approval below is the real answer.
                 <button
-                  style={dim(btn, !!blocker || wei <= 0n || betTooBig || gasShort)}
-                  disabled={!!blocker || wei <= 0n || betTooBig || gasShort}
+                  style={dim(btn, !!blocker || wei <= 0n || betTooBig || betTooSmall || gasShort)}
+                  disabled={!!blocker || wei <= 0n || betTooBig || betTooSmall || gasShort}
                   title="This token supports EIP-2612, so no approve transaction is needed"
                   onClick={() => run('bet', () => placeBetWithPermit(provider, account, game.id, wei, game.token.address, permit, onChain))}
                 >{busy === 'bet' ? 'betting…' : 'bet (no approval needed)'}</button>
@@ -830,8 +857,8 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                 >{busy === 'approve' ? 'approving…' : 'approve ' + fmt(balance, dec) + ' — once, then just bet'}</button>
               ) : (
                 <button
-                  style={dim(btn, !!blocker || wei <= 0n || betTooBig || gasShort)}
-                  disabled={!!blocker || wei <= 0n || betTooBig || gasShort}
+                  style={dim(btn, !!blocker || wei <= 0n || betTooBig || betTooSmall || gasShort)}
+                  disabled={!!blocker || wei <= 0n || betTooBig || betTooSmall || gasShort}
                   title={payNative
                     ? 'Bets ' + sym + ' directly — one confirmation, no approval'
                     : isWrappedNative(game.token.address, onChain)
@@ -864,6 +891,11 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                 >or approve once instead</button>
               ) : null}
               {account ? <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>balance {fmt((spend && spend.wraps ? spend.held + spend.native : spend && spend.reserve > 0n ? spend.held : balance), dec)} {sym}</span> : null}
+              {betTooSmall ? (
+                <span style={blockerNote}>
+                  Below the minimum: this game takes bets of at least {fmt(game.minBet, dec)} {sym}.
+                </span>
+              ) : null}
               {betTooBig ? (
                 <span style={blockerNote}>
                   Too much: about {fmt(spend.reserve, dec)} {sym} has to stay for gas, so the most you can

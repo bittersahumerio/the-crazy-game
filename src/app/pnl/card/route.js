@@ -45,7 +45,7 @@ const sol = (n) => (Math.abs(n) >= 100 ? n.toFixed(2) : Math.abs(n) >= 1 ? n.toF
 // HYPE is the money on HyperEVM (2026-10-07). A $5 trade is ~0.05 HYPE and its P/L often under 0.0001, so it is printed
 // like ETH. Missing from this list, a HyperEVM card fell back to the default and said SOL (the operator's HASHFATS trip).
 const CURRENCIES = new Set(['SOL', 'USDC', 'BNB', 'ETH', 'HYPE']);
-const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN', robinhood: 'ON ROBINHOOD', base: 'ON BASE', hyperevm: 'ON HYPEREVM' };
+const CHAIN_LABELS = { arc: 'ON ARC', bsc: 'ON BNB CHAIN', bnb: 'ON BNB CHAIN', robinhood: 'ON ROBINHOOD', base: 'ON BASE', hyperevm: 'ON HYPEREVM', arbitrum: 'ON ARBITRUM' };
 // Trailing zeros dropped: "0.002", not "0.002000", and a flat position is "0".
 const eth = (n) => (Math.abs(n) >= 1 ? n.toFixed(3) : Math.abs(n) >= 0.01 ? n.toFixed(4) : n.toFixed(6))
   .replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
