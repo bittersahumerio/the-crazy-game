@@ -60,6 +60,15 @@ const TEXT_BUDGET = TX_LIMIT - TX_FIXED;   // characters shared between name + t
 
 const MIN_DEV_BUY_SOL = 0.5;
 const MAX_DEV_BUY_SOL = 80;
+
+// ⏸ NEW LAUNCHES PAUSED (operator, 2026-12-05). pump.fun's Block0 fee (live since 2026-12-04, ~1.3% at
+// first; its rate is changed inside their program, without notice) is charged on the HOST's dev buy,
+// which lands in the coin's creation block; only the coin's creator (our bot) is exempt. The SDK's
+// createAndBuyInstructions allows 1% slippage, so every new launch now fails its simulation
+// (TooMuchSolRequired). Finishing an UNFINISHED launch signs only signature 2 (the game), which the fee
+// does not touch, so that path stays open. Set to false once the launch is fixed (memory:
+// project-pumpfun-block0: the bot makes the dev buy, or more headroom).
+const LAUNCH_PAUSED = true;
 // Insanity needs a bigger pool than the others: the contract gates it on random_min_pool (0.5 SOL
 // worth) and platform fees come off the deposit BEFORE it becomes the pool, so 0.5 yields only
 // ~0.475 and is rejected on-chain. A CONSTANT, not a literal, so the validation and the helper text
@@ -304,6 +313,7 @@ export default function LaunchPage() {
 
   async function handleLaunch() {
     if (!connected || !publicKey) { toast.error('Connect your wallet first'); return; }
+    if (LAUNCH_PAUSED && !resumeTarget) { toast.error('New launches are paused for now'); return; }
     // A resume reuses settings the sidecar already holds — and validate() checks coin fields (image,
     // name, symbol) that a resume neither needs nor has, so it would block the one path that exists
     // to rescue a paid-for coin.
@@ -561,6 +571,17 @@ export default function LaunchPage() {
         <p style={{ color: 'var(--text-secondary)', marginBottom: '32px', fontSize: '14px' }}>
           Creates the coin and starts a game in it. Your dev-buy becomes the prize pool.
         </p>
+
+        {LAUNCH_PAUSED && (
+          <div style={{
+            border: '2px solid #f0b400', borderRadius: '8px', padding: '14px 16px',
+            marginBottom: '24px', background: 'rgba(240,180,0,0.08)', fontSize: '13px', lineHeight: 1.55,
+          }}>
+            <div style={{ color: '#f0b400', fontWeight: 700, marginBottom: '6px' }}>NEW LAUNCHES ARE PAUSED</div>
+            pump.fun added a new fee on a coin’s first block on December 4, and our launch is being updated for it.
+            {' '}New launches will be back soon. If you already started a launch, you can still finish it here.
+          </div>
+        )}
 
         {!connected ? (
           <div style={{ padding: '40px 0' }}><WalletMultiButton /></div>
@@ -1066,8 +1087,10 @@ export default function LaunchPage() {
               </div>
             </div>
 
-            <button onClick={handleLaunch} disabled={loading} style={{ ...btnPrimary, opacity: loading ? 0.6 : 1 }}>
-              {loading ? 'WORKING…' : resumeTarget ? 'FINISH — START THE GAME' : 'LAUNCH COIN + START GAME'}
+            <button onClick={handleLaunch} disabled={loading || (LAUNCH_PAUSED && !resumeTarget)}
+              style={{ ...btnPrimary, opacity: loading || (LAUNCH_PAUSED && !resumeTarget) ? 0.6 : 1,
+                cursor: LAUNCH_PAUSED && !resumeTarget ? 'not-allowed' : 'pointer' }}>
+              {loading ? 'WORKING…' : resumeTarget ? 'FINISH — START THE GAME' : LAUNCH_PAUSED ? 'NEW LAUNCHES PAUSED' : 'LAUNCH COIN + START GAME'}
             </button>
             {loading && stage && <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px' }}>{stage}</div>}
           </div>
