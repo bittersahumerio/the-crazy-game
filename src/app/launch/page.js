@@ -61,6 +61,8 @@ const TEXT_BUDGET = TX_LIMIT - TX_FIXED;   // characters shared between name + t
 const MIN_DEV_BUY_SOL = 0.5;
 const MAX_DEV_BUY_SOL = 80;
 
+// ▶ REOPENED 2026-12-08: the bot (the coin's creator, exempt) now makes the dev buy, so the fee below
+// no longer applies. Set back to true to pause new launches again.
 // ⏸ NEW LAUNCHES PAUSED (operator, 2026-12-05). pump.fun's Block0 fee (live since 2026-12-04, ~1.3% at
 // first; its rate is changed inside their program, without notice) is charged on the HOST's dev buy,
 // which lands in the coin's creation block; only the coin's creator (our bot) is exempt. The SDK's
@@ -68,7 +70,7 @@ const MAX_DEV_BUY_SOL = 80;
 // (TooMuchSolRequired). Finishing an UNFINISHED launch signs only signature 2 (the game), which the fee
 // does not touch, so that path stays open. Set to false once the launch is fixed (memory:
 // project-pumpfun-block0: the bot makes the dev buy, or more headroom).
-const LAUNCH_PAUSED = true;
+const LAUNCH_PAUSED = false;
 // Insanity needs a bigger pool than the others: the contract gates it on random_min_pool (0.5 SOL
 // worth) and platform fees come off the deposit BEFORE it becomes the pool, so 0.5 yields only
 // ~0.475 and is rejected on-chain. A CONSTANT, not a literal, so the validation and the helper text
@@ -241,6 +243,12 @@ export default function LaunchPage() {
   const fuelSol = parseFloat(form.botFuelSol) || 0;
   const fuelAmmoSol = fuelSol * (1 - FUEL_RENT_SHARE);
   const fuelMoves = Math.round(fuelSol / (0.01 + 0.00264));  // ~80 moves per SOL
+  // ⭐ THE BOT MAKES THE DEV BUY (2026-12-08), so pump.fun's first-block fee does not apply. Signature 1
+  // also hands the bot the buy's slack and a small reserve (the backend's /costs says how much); what
+  // it does not spend stays with it as fuel. 0 against an older backend that does not send them.
+  const botBuyExtraSol = (dev) => costs
+    ? ((Number.isFinite(dev) ? dev : 0) + fuelAmmoSol) * (costs.botBuySlackPct || 0) / 100 + (costs.botBuyReserveSol || 0)
+    : 0;
 
   function validate() {
     const e = {};
@@ -330,7 +338,8 @@ export default function LaunchPage() {
       const seedForResume = (resumeTarget && resumeTarget.botSeedSol != null) ? resumeTarget.botSeedSol : seedSol;
       const needed = resumeTarget
         ? seedForResume + costs.onboardFeeSol + costs.estChainSol
-        : parseFloat(form.devBuySol) + (parseFloat(form.botFuelSol) || 0) + seedSol + costs.onboardFeeSol + costs.estChainSol;
+        : parseFloat(form.devBuySol) + (parseFloat(form.botFuelSol) || 0) + seedSol + costs.onboardFeeSol + costs.estChainSol
+          + botBuyExtraSol(parseFloat(form.devBuySol));
       try {
         const have = (await connection.getBalance(publicKey)) / 1e9;
         if (have < needed) {
@@ -801,9 +810,10 @@ export default function LaunchPage() {
                 // prompt. Verified against a live run (0.5 dev + 0.3 fuel): signature 1 asked 0.765.
                 // estChain sits in signature 1 — that is where the mint, both ATAs and the metadata
                 // account are created.
-                const sig1 = (devOk ? dev : 0) + fuelAmmoSol + costs.estChainSol;
+                const botBuy = botBuyExtraSol(dev);
+                const sig1 = (devOk ? dev : 0) + fuelAmmoSol + costs.estChainSol + botBuy;
                 const sig2 = seed + (fuelSol - fuelAmmoSol) + costs.onboardFeeSol;
-                const total = (devOk ? dev : 0) + fuelSol + fixedTotal;
+                const total = (devOk ? dev : 0) + fuelSol + fixedTotal + botBuy;
                 const sol = (n) => n == null ? '—' : n.toLocaleString('en-US', { maximumFractionDigits: 3 });
                 const row = (name, amount, note) => (
                   <div key={name} style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'baseline', marginBottom: '7px' }}>
@@ -853,6 +863,8 @@ export default function LaunchPage() {
                         {row('Dev-buy — becomes the prize pool', devOk ? dev : null, 'your number, above')}
                         {fuelSol > 0 && row('Bot fuel — ammunition + its rent', fuelSol,
                           `≈ ${fuelMoves} extra moves; unspent tokens and SOL come back to you`)}
+                        {botBuy > 0 && row('Bot buy reserve', botBuy,
+                          'your bot makes the first buy, so pump.fun’s first-block fee does not apply; what it does not spend stays with it as fuel')}
 
                         <div style={{
                           ...labelStyle, marginTop: '12px', marginBottom: '8px', paddingTop: '10px',
