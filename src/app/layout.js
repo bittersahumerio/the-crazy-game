@@ -20,7 +20,7 @@ const bebasNeue = Bebas_Neue({
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://thecrazygame.fun';
 const SITE_NAME = 'The Crazy Game';
-const SITE_DESC = 'The wildest multichain betting game';
+const SITE_DESC = 'The wildest multichain betting game: the last bettor takes the pot. Live on Solana, Arbitrum, Robinhood Chain, Base, HyperEVM and Arc.';
 
 export const metadata = {
   metadataBase: new URL(SITE_URL),
@@ -30,7 +30,6 @@ export const metadata = {
     template: '%s | The Crazy Game',
   },
   description: SITE_DESC,
-  alternates: { canonical: '/' },
   robots: { index: true, follow: true },
   openGraph: {
     type: 'website',
@@ -54,6 +53,9 @@ export const viewport = {
 
 const THEME_INIT = `
 (function() {
+  // Marks a JavaScript reader before the body paints: the .js .no-js-only rule hides text meant only for
+  // crawlers and no-JS readers (the summary on '/').
+  document.documentElement.classList.add('js');
   try {
     var saved = localStorage.getItem('theme');
     var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');

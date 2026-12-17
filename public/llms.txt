@@ -1,0 +1,38 @@
+# The Crazy Game
+
+> The wildest multichain betting game: a last-bettor-wins pot game, live on Solana, Arbitrum One, Robinhood Chain, Base, HyperEVM and Arc.
+
+Anyone can open a pot on a token. Every bet resets the clock, adds to the pot and pays ROI to the bets placed before it. A bet that reaches its ROI target is paid out. When the clock runs out, the last bettor takes the pot. Players play each other: nobody takes the other side, and the contract takes a platform fee.
+
+The website is a JavaScript app; this file is its plain-text summary. Players bet in the browser with their own wallet or in Telegram with the built-in wallet bot.
+
+## Play
+
+- [Active games](https://thecrazygame.fun/games): live pots on every chain
+- [@tcgwalletbot on Telegram](https://t.me/tcgwalletbot): a built-in wallet to bet, host games, trade and launch coins, no browser wallet needed
+- [Host a game](https://thecrazygame.fun/create): set the deposit, minimum bet, ROI target, timer and host fee, and earn the host fee on every bet
+- [Launch a coin](https://thecrazygame.fun/launch) with its own game
+
+## Learn
+
+- [FAQ](https://thecrazygame.fun/faq): timer modes, ROI target, payouts and Salvador mode
+- [Leaderboard](https://thecrazygame.fun/leaderboard): weekly USDC payouts
+- [Roadmap](https://thecrazygame.fun/roadmap)
+
+## Contracts
+
+The EVM contract has no owner, no admin functions and no upgrade path: nobody can pause it, change a running game or move players' money.
+
+- [Source of the EVM contract](https://github.com/bittersahumerio/the-crazy-game-contracts), with a script that checks it against each deployment
+- Solana program: [craz6HFVmz7Nuk9nSD6sxH4nbXXKF1bNPjjN3dmG4FJ](https://solscan.io/account/craz6HFVmz7Nuk9nSD6sxH4nbXXKF1bNPjjN3dmG4FJ)
+- Arbitrum One: [0x5E79EC50dbDcff83Fc521839f608a2ca2400804B](https://arbiscan.io/address/0x5E79EC50dbDcff83Fc521839f608a2ca2400804B)
+- Robinhood Chain: [0x2F1b435A46456feDF4D92b1764Bd33329e8fA95e](https://robinhoodchain.blockscout.com/address/0x2F1b435A46456feDF4D92b1764Bd33329e8fA95e)
+- Base: [0x24F14dC402DB4Ad11BD293ED7707Ba1B82aE4D3F](https://basescan.org/address/0x24F14dC402DB4Ad11BD293ED7707Ba1B82aE4D3F)
+- HyperEVM: [0x5ce29b227bf832D0C9d9a9CBABa5588FcdDe8974](https://hyperevmscan.io/address/0x5ce29b227bf832D0C9d9a9CBABa5588FcdDe8974)
+- Arc: [0x5d127e4aA215f86089Edd52D107c3dA83e3519e2](https://arc-scan.org/address/0x5d127e4aA215f86089Edd52D107c3dA83e3519e2)
+
+## Community
+
+- [X @thecraziestgame](https://x.com/thecraziestgame)
+- [Telegram news](https://t.me/thecrazygame_news)
+- [Telegram live bets](https://t.me/thecrazygamebets)

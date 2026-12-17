@@ -288,3 +288,15 @@ html { transition: background-color 0.2s ease; }
   .nav-row { gap: 6px; }
   .nav-social-label { display: none; }
 }
+
+/* '/' for readers without JavaScript (src/app/page.js). The root layout's head script sets html.js, so browsers
+   never see this block: they are sent on to /games. */
+.js .no-js-only { display: none !important; }
+.home-summary { max-width: 44rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; color: var(--text-primary); line-height: 1.6; }
+.home-summary h1 { font-family: var(--font-display), sans-serif; font-size: 3rem; letter-spacing: 0.04em; margin: 0 0 0.5rem; color: var(--accent); }
+.home-summary h2 { font-family: var(--font-display), sans-serif; font-size: 1.6rem; letter-spacing: 0.04em; margin: 2rem 0 0.5rem; }
+.home-summary-lead { font-size: 1.15rem; }
+.home-summary p, .home-summary li { color: var(--text-secondary); }
+.home-summary a { color: var(--accent); }
+.home-summary ul { padding-left: 1.2rem; }
+.home-summary-contracts code { font-size: 0.85rem; word-break: break-all; }
