@@ -1,5 +1,6 @@
 'use client';
-// /launch/bnb — STAGING ONLY. Launch a coin on flap.sh (BNB) from our own UI.
+// /launch/bnb — launch a coin on flap.sh (BNB) from our own UI. On prod since 2026-12-19 (it was staging-only
+// until then: built before the World's Fair hackathon, so it stayed off the public site during it).
 //
 // Deliberately a SEPARATE page from /launch rather than a chain selector on it: the Solana launch
 // path is live and earning, and there is no reason to put it at risk while this is being built.
@@ -602,7 +603,7 @@ export default function LaunchBnbPage() {
           LAUNCH ON BNB
         </h1>
         <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '24px' }}>
-          Staging. Creates a flap.sh tax token on BNB Chain. The tax is pushed to the beneficiary as
+          Creates a flap.sh tax token on BNB Chain. The tax is pushed to the beneficiary as
           native BNB on every trade, with no claim transaction.
         </div>
 
@@ -641,12 +642,12 @@ export default function LaunchBnbPage() {
         <div style={box}>
           <div style={{ marginBottom: '14px' }}>
             <label style={label}>NAME</label>
-            <input style={input} value={form.name} onChange={set('name')} placeholder="[TEST] BNB Game" />
+            <input style={input} value={form.name} onChange={set('name')} placeholder="e.g. BNB Crazy" />
             <p style={note}>3-30 characters. It also names the game.</p>
           </div>
           <div style={{ marginBottom: '14px' }}>
             <label style={label}>SYMBOL</label>
-            <input style={input} value={form.symbol} onChange={set('symbol')} placeholder="TBNBG" />
+            <input style={input} value={form.symbol} onChange={set('symbol')} placeholder="e.g. CRAZY" />
           </div>
 
           <div style={{ marginBottom: '14px' }}>
