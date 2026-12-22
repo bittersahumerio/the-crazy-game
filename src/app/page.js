@@ -15,6 +15,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://thecrazygame.fun';
 
 const CONTRACTS = [
   ['Solana', 'craz6HFVmz7Nuk9nSD6sxH4nbXXKF1bNPjjN3dmG4FJ', 'https://solscan.io/account/craz6HFVmz7Nuk9nSD6sxH4nbXXKF1bNPjjN3dmG4FJ'],
+  ['BNB Chain', '0x16EAd97c2616703ab6461097311d198CEDeB3C57', 'https://bscscan.com/address/0x16EAd97c2616703ab6461097311d198CEDeB3C57'],
   ['Arbitrum One', '0x5E79EC50dbDcff83Fc521839f608a2ca2400804B', 'https://arbiscan.io/address/0x5E79EC50dbDcff83Fc521839f608a2ca2400804B'],
   ['Robinhood Chain', '0x2F1b435A46456feDF4D92b1764Bd33329e8fA95e', 'https://robinhoodchain.blockscout.com/address/0x2F1b435A46456feDF4D92b1764Bd33329e8fA95e'],
   ['Base', '0x24F14dC402DB4Ad11BD293ED7707Ba1B82aE4D3F', 'https://basescan.org/address/0x24F14dC402DB4Ad11BD293ED7707Ba1B82aE4D3F'],
@@ -22,7 +23,7 @@ const CONTRACTS = [
   ['Arc', '0x5d127e4aA215f86089Edd52D107c3dA83e3519e2', 'https://arc-scan.org/address/0x5d127e4aA215f86089Edd52D107c3dA83e3519e2'],
 ];
 
-const SUMMARY = 'The wildest multichain betting game: a last-bettor-wins pot game, live on Solana, Arbitrum One, '
+const SUMMARY = 'The wildest multichain betting game: a last-bettor-wins pot game, live on Solana, BNB Chain, Arbitrum One, '
   + 'Robinhood Chain, Base, HyperEVM and Arc.';
 
 const JSON_LD = {

@@ -1,6 +1,6 @@
 # The Crazy Game
 
-> The wildest multichain betting game: a last-bettor-wins pot game, live on Solana, Arbitrum One, Robinhood Chain, Base, HyperEVM and Arc.
+> The wildest multichain betting game: a last-bettor-wins pot game, live on Solana, BNB Chain, Arbitrum One, Robinhood Chain, Base, HyperEVM and Arc.
 
 Anyone can open a pot on a token. Every bet resets the clock, adds to the pot and pays ROI to the bets placed before it. A bet that reaches its ROI target is paid out. When the clock runs out, the last bettor takes the pot. Players play each other: nobody takes the other side, and the contract takes a platform fee.
 
@@ -25,6 +25,7 @@ The EVM contract has no owner, no admin functions and no upgrade path: nobody ca
 
 - [Source of the EVM contract](https://github.com/bittersahumerio/the-crazy-game-contracts), with a script that checks it against each deployment
 - Solana program: [craz6HFVmz7Nuk9nSD6sxH4nbXXKF1bNPjjN3dmG4FJ](https://solscan.io/account/craz6HFVmz7Nuk9nSD6sxH4nbXXKF1bNPjjN3dmG4FJ)
+- BNB Chain: [0x16EAd97c2616703ab6461097311d198CEDeB3C57](https://bscscan.com/address/0x16EAd97c2616703ab6461097311d198CEDeB3C57)
 - Arbitrum One: [0x5E79EC50dbDcff83Fc521839f608a2ca2400804B](https://arbiscan.io/address/0x5E79EC50dbDcff83Fc521839f608a2ca2400804B)
 - Robinhood Chain: [0x2F1b435A46456feDF4D92b1764Bd33329e8fA95e](https://robinhoodchain.blockscout.com/address/0x2F1b435A46456feDF4D92b1764Bd33329e8fA95e)
 - Base: [0x24F14dC402DB4Ad11BD293ED7707Ba1B82aE4D3F](https://basescan.org/address/0x24F14dC402DB4Ad11BD293ED7707Ba1B82aE4D3F)
