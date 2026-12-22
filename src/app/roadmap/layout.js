@@ -9,11 +9,13 @@ export const metadata = {
     title: `${T} | The Crazy Game`,
     description: D,
     url: '/roadmap',
+    images: ['/opengraph-image'],   // a page's own openGraph block replaces the site's whole, picture included
   },
   twitter: {
     card: 'summary_large_image',
     title: `${T} | The Crazy Game`,
     description: D,
+    images: ['/opengraph-image'],
   },
 };
 
