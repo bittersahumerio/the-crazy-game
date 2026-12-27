@@ -13,6 +13,8 @@
 //    nothing is guessed: no pot without its decimals and ticker, no branded card for a coin that never played here.
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 import { createPublicClient, fallback, http } from 'viem';
+import { fetchRates, contractOf } from '@/lib/usdServer';
+import { gameRate, usdOf } from '@/lib/usdMath';
 
 // This host's own origin on both sites (NEXT_PUBLIC_SITE_URL is unset on staging, where it would name production).
 export const ORIGIN = process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_SITE_URL || 'https://thecrazygame.fun';
@@ -102,6 +104,13 @@ const positive = (a, b) => { const x = BigInt(a || 0) - BigInt(b || 0); return x
 /** The game a coin page leads with: the live one, else the newest (the page's own rule). */
 const featuredOf = (rows) => rows.find((g) => g.is_active && !g.jackpot_claimed && !g.v) || rows[0] || null;
 
+/** What `amount` was worth: now for a running game, at its end for a finished one. For the CARD only: words are kept too long. */
+async function usdFor(s, chain, token, id, decimals, v = null) {
+  if (s.amount == null || decimals == null) return null;
+  const contract = chain === 'solana' ? '' : await contractOf(chain, v);
+  return usdOf(gameRate(await fetchRates(), { chain, token, id, contract, over: s.state === 'ended' || s.state === 'over', end: s.end }), s.amount, decimals);
+}
+
 // ── Solana ───────────────────────────────────────────────────────────────────────────────────
 async function solToken(mint) {
   const t = await api('/api/tokens/' + mint + '/meta', 3600);
@@ -127,7 +136,7 @@ async function solGamePreview(id) {
   return {
     kind: 'game', chainLabel: 'Solana', path: '/games/' + id, name: g.name, ticker: t.symbol,
     gameLabel: g.game_number ? 'Game #' + g.game_number : 'Game',
-    ...s, amount: amountText(s.amount, t.decimals), pictures: solPictures(g, g.token_mint, t),
+    ...s, amount: amountText(s.amount, t.decimals), usd: await usdFor(s, 'solana', g.token_mint, g.game_number, t.decimals), pictures: solPictures(g, g.token_mint, t),
   };
 }
 async function solCoinPreview(mint) {
@@ -142,7 +151,7 @@ async function solCoinPreview(mint) {
   return {
     kind: 'coin', chainLabel: 'Solana', path: '/coin/' + mint, name: t.name || t.symbol || g.name, ticker: t.symbol,
     gameLabel: g && g.game_number ? 'Game #' + g.game_number : '',
-    ...s, amount: amountText(s.amount, t.decimals), pictures: solPictures(g, mint, t),
+    ...s, amount: amountText(s.amount, t.decimals), usd: g ? await usdFor(s, 'solana', mint, g.game_number, t.decimals) : null, pictures: solPictures(g, mint, t),
   };
 }
 
@@ -183,7 +192,8 @@ async function evmGamePreview(chain, id, v) {
   return {
     kind: 'game', chainLabel: EVM[chain].label, path: EVM[chain].path + (v ? '/v' + v : '') + '/' + n,
     name: g.name || (t.symbol ? t.symbol + ' game' : 'Game'), ticker: t.symbol, gameLabel: 'Game #' + n,
-    ...s, amount: t.symbol ? amountText(s.amount, decimalsOf(g)) : null, pictures: evmPictures(chain, g, t.native ? null : g.token, rec),
+    ...s, amount: t.symbol ? amountText(s.amount, decimalsOf(g)) : null, usd: t.symbol ? await usdFor(s, chain, g.token, n, decimalsOf(g), v || g.v) : null,
+    pictures: evmPictures(chain, g, t.native ? null : g.token, rec),
   };
 }
 async function evmCoinPreview(chain, id) {
@@ -204,7 +214,8 @@ async function evmCoinPreview(chain, id) {
   return {
     kind: 'coin', chainLabel: EVM[chain].label, path: EVM[chain].path + '/coin/' + token, name: t.name || t.symbol, ticker: t.symbol,
     gameLabel: g ? 'Game #' + g.game_id : '',
-    ...s, amount: g && t.symbol ? amountText(s.amount, decimalsOf(g)) : null, pictures: evmPictures(chain, g, t.native ? null : token, rec),
+    ...s, amount: g && t.symbol ? amountText(s.amount, decimalsOf(g)) : null, usd: g && t.symbol ? await usdFor(s, chain, g.token, g.game_id, decimalsOf(g), g.v) : null,
+    pictures: evmPictures(chain, g, t.native ? null : token, rec),
   };
 }
 

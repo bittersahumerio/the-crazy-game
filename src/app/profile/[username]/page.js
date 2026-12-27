@@ -4,8 +4,10 @@ import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import Link from 'next/link';
+import { useRates } from '@/lib/usd';
+import { gameRate, usdOf } from '@/lib/usdMath';
 import { useConnection } from '@solana/wallet-adapter-react';
-import { getTokenInfo } from '@/lib/program';
+import { USDC_MINT, getTokenInfo } from '@/lib/program';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -37,6 +39,7 @@ export default function PublicProfilePage() {
   const [tab, setTab] = useState('history');
   const { connection } = useConnection();
   const [tokenInfoByMint, setTokenInfoByMint] = useState({});
+  const rates = useRates();
 
   useEffect(() => {
     if (!connection) return;
@@ -87,11 +90,18 @@ export default function PublicProfilePage() {
 
   function fmtTok(amount, mint) {
     const ti = mint ? tokenInfoByMint[mint] : null;
+    if (!ti && mint && mint !== USDC_MINT.toBase58()) return '…';   // not known yet: never show it as so many USDC
     const dec = ti ? 10 ** ti.decimals : 1_000_000;
     const sym = ti?.symbol ?? 'USDC';
     const v = parseInt(amount) / dec;
     const mx = dec >= 1e8 ? (v > 0 && v < 1 ? 5 : 3) : 2;
     return `${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, mx) })} ${sym}`;
+  }
+
+  // Dollars beside a game's coins: today's price while it runs, the price when it ended after that; null draws nothing.
+  function usdTok(amount, mint, gameNumber, end) {
+    const over = Number(end || 0) <= Date.now() / 1000;
+    return usdOf(gameRate(rates, { chain: 'solana', token: mint, id: gameNumber, over, end: end || 0 }), amount, tokenInfoByMint[mint]?.decimals);
   }
 
   function shortAddress(addr) {
@@ -222,8 +232,8 @@ export default function PublicProfilePage() {
                       </Link>
                       <span style={{ fontSize: '10px', color: 'var(--text-muted)', marginLeft: '8px' }}>#{bet.bet_index}</span>
                     </div>
-                    <div style={{ textAlign: 'right' }}>{fmtTok(bet.amount, bet.token_mint)}</div>
-                    <div style={{ textAlign: 'right' }}>{fmtTok(bet.roi_target, bet.token_mint)}</div>
+                    <div style={{ textAlign: 'right' }}>{fmtTok(bet.amount, bet.token_mint)}{usdTok(bet.amount, bet.token_mint, bet.game_number, bet.timer_end) ? <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{usdTok(bet.amount, bet.token_mint, bet.game_number, bet.timer_end)}</div> : null}</div>
+                    <div style={{ textAlign: 'right' }}>{fmtTok(bet.roi_target, bet.token_mint)}{usdTok(bet.roi_target, bet.token_mint, bet.game_number, bet.timer_end) ? <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{usdTok(bet.roi_target, bet.token_mint, bet.game_number, bet.timer_end)}</div> : null}</div>
                     <div style={{ textAlign: 'right', fontSize: '11px', color: 'var(--text-muted)' }}>{formatDate(bet.placed_at)}</div>
                     <div style={{ textAlign: 'right', fontSize: '11px', color: bet.withdrawn ? 'var(--text-muted)' : bet.reserved ? 'var(--accent)' : 'var(--text-secondary)' }}>
                       {bet.withdrawn ? 'WITHDRAWN' : bet.reserved ? 'READY' : 'ACTIVE'}
@@ -260,7 +270,7 @@ export default function PublicProfilePage() {
                         {game.name || `#${String(game.game_number).padStart(4, '0')}`}
                         <span style={{ fontSize: '10px', color: 'var(--text-muted)', marginLeft: '8px' }}>#{String(game.game_number).padStart(4, '0')}</span>
                       </Link>
-                      <div style={{ textAlign: 'right' }}>{fmtTok(game.pool_balance, game.token_mint)}</div>
+                      <div style={{ textAlign: 'right' }}>{fmtTok(game.pool_balance, game.token_mint)}{usdTok(game.pool_balance, game.token_mint, game.game_number, game.timer_end) ? <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{usdTok(game.pool_balance, game.token_mint, game.game_number, game.timer_end)}</div> : null}</div>
                       <div style={{ textAlign: 'right' }}>{(game.roi_bps / 100).toFixed(0)}%</div>
                       <div style={{ textAlign: 'right' }}>{game.bet_count}</div>
                       <div style={{ textAlign: 'right', fontSize: '11px', color: isLive ? 'var(--accent)' : 'var(--text-muted)' }}>

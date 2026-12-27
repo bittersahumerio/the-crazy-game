@@ -8,6 +8,8 @@
 //   · no referral code in the CTA, because referral codes are keyed to a Solana wallet
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
+import { fetchRates, contractOf } from '@/lib/usdServer';
+import { gameRate, usdOf, usdParen } from '@/lib/usdMath';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || '';
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://thecrazygame.fun';
@@ -29,6 +31,12 @@ async function fetchWin(gameId) {
   } catch (e) { return null; }
 }
 
+/** What the pot was worth when the game ended, or null (a coin with no price): then only the coins are shown. */
+async function potUsd(data) {
+  const rate = gameRate(await fetchRates(), { chain: 'bsc', token: '', id: data.game_id, contract: await contractOf('bsc'), over: true, end: 0 });
+  return usdOf(rate, data.jackpot_amount, data.decimals);
+}
+
 export async function generateMetadata({ params }) {
   const p = await params;
   const data = await fetchWin(p.gameId);
@@ -36,7 +44,7 @@ export async function generateMetadata({ params }) {
   const amount = fmtWin(data.jackpot_amount, data);
   const pnl = Number(data.pnl_percent).toLocaleString('en-US', { maximumFractionDigits: 1 });
   const title = 'Won ' + data.game_name + ' on The Crazy Game';
-  const description = amount + ' jackpot · ' + pnl + '% PnL';
+  const description = amount + usdParen(await potUsd(data)) + ' jackpot · ' + pnl + '% PnL';
   return {
     title,
     description,
@@ -68,6 +76,7 @@ export default async function BnbWinPage({ params }) {
 
   const amount = fmtWin(data.jackpot_amount, data);
   const pnl = Number(data.pnl_percent).toLocaleString('en-US', { maximumFractionDigits: 1 });
+  const inUsd = await potUsd(data);
   const NL = String.fromCharCode(10) + String.fromCharCode(10);
   const winUrl = SITE_URL + '/win/bnb/' + data.game_id;
   const tweetText = 'Won ' + data.game_name + ' on The Crazy Game.' + NL + winUrl;
@@ -96,6 +105,12 @@ export default async function BnbWinPage({ params }) {
           <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(40px, 10vw, 76px)', color: 'var(--accent)', lineHeight: 1, marginBottom: '20px', wordBreak: 'break-word' }}>
             {amount}
           </div>
+
+          {inUsd ? (
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(20px, 4.5vw, 32px)', color: 'var(--text-secondary)', letterSpacing: '0.05em', marginBottom: '12px' }}>
+              {inUsd}
+            </div>
+          ) : null}
 
           <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(20px, 4.5vw, 32px)', color: 'var(--text-primary)', letterSpacing: '0.05em', marginBottom: '40px' }}>
             {pnl}% PNL

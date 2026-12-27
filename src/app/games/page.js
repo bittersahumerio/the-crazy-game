@@ -9,6 +9,8 @@ import Link from 'next/link';
 import { getTokenInfo, getSelectableTokens } from '@/lib/program';
 
 import { gameImageSrc } from '@/lib/gameImage';
+import { useRates } from '@/lib/usd';
+import { gameRate, usdOf } from '@/lib/usdMath';
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 const PAGE_SIZE = 50;
 // [v10] Read-only connection to resolve each game's token symbol/decimals (single-account reads, proxy-safe).
@@ -37,6 +39,10 @@ function GameCard({ game, tokenInfo }) {
   const isExpired = timeLeft <= 0;
   const DEC = tokenInfo ? 10 ** tokenInfo.decimals : 1_000_000;
   const sym = tokenInfo?.symbol ?? '';
+  // Dollars beside the coins; null (nothing drawn) while the coin or its price is unknown.
+  const rate = gameRate(useRates(), { chain: 'solana', token: game.token_mint, id: game.game_number, over: isExpired, end: game.timer_end });
+  const usd = (units) => usdOf(rate, units, tokenInfo?.decimals);
+  const pot = game.jackpot_claimed && game.final_jackpot != null ? game.final_jackpot : game.pool_balance;
 
   function formatTime(secs) {
     if (secs <= 0) return 'ENDED';
@@ -163,17 +169,18 @@ function GameCard({ game, tokenInfo }) {
 
         <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
           <span style={{ fontFamily: 'var(--font-display)', fontSize: '42px', color: 'var(--text-primary)', lineHeight: 1 }}>
-            {formatAmount(game.jackpot_claimed && game.final_jackpot != null ? game.final_jackpot : game.pool_balance)}
+            {formatAmount(pot)}
           </span>
           {sym && <span style={{ fontSize: '24px', color: 'var(--text-secondary)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '50%' }}>{sym}</span>}
         </div>
         <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '20px', letterSpacing: '0.05em' }}>
+          {usd(pot) ? <span style={{ fontSize: '15px', color: 'var(--text-primary)', fontWeight: 600, marginRight: '6px' }}>{usd(pot)}</span> : null}
           {game.jackpot_claimed ? 'JACKPOT WON' : 'IN POOL'}
         </div>
 
         <div className="grid-stats-4" style={{ gap: '8px' }}>
           {[
-            { label: 'MIN BET', value: formatCompact(game.min_bet), unit: sym },
+            { label: 'MIN BET', value: formatCompact(game.min_bet), unit: sym, usd: usd(game.min_bet) },
             { label: 'ROI', value: `${(game.roi_bps / 100).toFixed(0)}%` },
             { label: 'BETS', value: game.bet_count || '—' },
             { label: 'TIMER', value: parseInt(game.timer_mode) === 1 ? `+${Math.round(parseInt(game.time_increment) / 60)}m/bet` : `${Math.round(parseInt(game.timer_duration) / 60)}m reset` },
@@ -181,6 +188,7 @@ function GameCard({ game, tokenInfo }) {
             <div key={stat.label} style={{ background: 'var(--bg)', padding: '10px', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', textAlign: 'center' }}>
               <div style={{ fontSize: '16px', fontWeight: '700', color: 'var(--accent)' }}>{stat.value}</div>
               {stat.unit && <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '1px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{stat.unit}</div>}
+              {stat.usd && <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '1px', whiteSpace: 'nowrap' }}>{stat.usd}</div>}
               <div style={{ fontSize: '10px', color: 'var(--text-muted)', letterSpacing: '0.08em', marginTop: '4px' }}>{stat.label}</div>
             </div>
           ))}

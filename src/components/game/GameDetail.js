@@ -17,6 +17,8 @@ import { BN } from '@coral-xyz/anchor';
 import { getProgram, getGameVaultPda, getBetPda, getEscrowPda, generateBetSeed, getTokenInfo, CONFIG_PDA, OPERATOR_TREASURY, INSANITY_BET_FEE_LAMPORTS, getHostFeeVaultPda } from '@/lib/program';
 import toast from 'react-hot-toast';
 import { walletBotLink } from '@/lib/walletBot';
+import { useRates } from '@/lib/usd';
+import { rateOf, gameRate, usdOf, usdText, usdParen } from '@/lib/usdMath';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -112,6 +114,7 @@ export default function GameDetail({ gameId, embedded = false, chat = false }) {
   const [salvations, setSalvations] = useState([]);
   const [claimedJackpot, setClaimedJackpot] = useState(null);
   const [tokenInfo, setTokenInfo] = useState(null);
+  const rates = useRates();
   // [host fee] For a SOL game, the host's 1% fee accrues in a dedicated on-chain wSOL vault; the host
   // collects it (unwraps to SOL) from this page. { vault, amount } once loaded, null otherwise.
   const [hostFeesAccrued, setHostFeesAccrued] = useState(null);
@@ -291,6 +294,12 @@ if (wallets.length > 0) {
 
   const liveJackpot = Math.max(0, (parseInt(game.pool_balance) - parseInt(game.reserved_balance)) / DEC);
   const jackpot = (game.jackpot_claimed && claimedJackpot != null) ? claimedJackpot / DEC : liveJackpot;
+  // ⭐ DOLLARS BESIDE THE COINS. The game's own figures use the price while it runs, then the price when it ended; what is
+  //    still waiting to be collected is worth what the coin is worth NOW. null = no price, and nothing is drawn.
+  const gameUsd = gameRate(rates, { chain: 'solana', token: game.token_mint, id: game.game_number, over: Number(game.timer_end) <= Date.now() / 1000, end: game.timer_end });
+  const nowUsd = rateOf(rates, 'solana', game.token_mint);
+  const usd = (units) => usdOf(gameUsd, units, tokenInfo?.decimals);
+  const usdNow = (units) => usdOf(nowUsd, units, tokenInfo?.decimals);
 
   // Ship the diagnostics we already collect to the server instead of only console.error.
   // WHY: on 2026-08-30 bets failed and the ONLY record of why lived in the user's browser
@@ -743,6 +752,7 @@ async function handleWithdraw(bet) {
               <span style={{ fontFamily: 'var(--font-display)', fontSize: '36px', color: 'var(--text-primary)' }}>{money(jackpot)}</span>
               {SYM && <span style={{ fontFamily: 'var(--font-display)', fontSize: '20px', color: 'var(--text-secondary)' }}>{SYM}</span>}
             </div>
+            {usd(jackpot * DEC) ? <div style={{ fontSize: '14px', color: 'var(--text-secondary)', marginBottom: '4px' }}>{usd(jackpot * DEC)}</div> : null}
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', letterSpacing: '0.1em' }}>
               JACKPOT
             </div>
@@ -888,7 +898,7 @@ async function handleWithdraw(bet) {
                             <Tooltip>NO ROLL. The oracle did not answer in time, so this save paid the fixed fallback rate instead of drawing a tier. 1% is not one of the five Insanity tiers.</Tooltip>
                           ) : null}
                         </span>
-                        <span style={{ textAlign: 'right', color: '#22c55e', fontFamily: 'var(--font-display)' }}>{money(s.amount / DEC)} {SYM}</span>
+                        <span style={{ textAlign: 'right', color: '#22c55e', fontFamily: 'var(--font-display)' }}>{money(s.amount / DEC)} {SYM}{usdParen(usd(s.amount))}</span>
                       </div>
                     );
                   })
@@ -1051,8 +1061,8 @@ async function handleWithdraw(bet) {
                           <span className="desktop-only" style={{ marginLeft: '8px', fontSize: '9px', color: 'var(--accent)', letterSpacing: '0.08em' }}>LAST BET</span>
                         )}
                       </span>
-                      <span style={{ fontSize: '13px' }}>{formatAmount(bet.amount)}</span>
-                      <span style={{ fontSize: '13px' }}>{formatAmount(bet.roi_target)}</span>
+                      <span style={{ fontSize: '13px' }}>{formatAmount(bet.amount)}{usd(bet.amount) ? <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{usd(bet.amount)}</div> : null}</span>
+                      <span style={{ fontSize: '13px' }}>{formatAmount(bet.roi_target)}{usd(bet.roi_target) ? <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{usd(bet.roi_target)}</div> : null}</span>
                       <span style={{ fontSize: '12px', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}
                             title={fullWhen(bet.placed_at)}>
                         {fmtWhen(bet.placed_at)}
@@ -1089,7 +1099,7 @@ async function handleWithdraw(bet) {
                             <button
                               onClick={() => handleClaimBounty(bet)}
                               style={{ background: '#f0c040', color: '#000', border: 'none', padding: '4px 10px', fontFamily: 'var(--font-display)', fontSize: '10px', cursor: 'pointer', letterSpacing: '0.05em' }}
-                            >CLAIM {formatAmount(bet.bounty_owed)}</button>
+                            >CLAIM {formatAmount(bet.bounty_owed)}{usdParen(usdNow(bet.bounty_owed))}</button>
                             <Tooltip>You earned a salvation bounty on this bet — claim it to your wallet.</Tooltip>
                           </span>
                         )}
@@ -1162,7 +1172,7 @@ async function handleWithdraw(bet) {
               <h3 style={{ fontSize: '20px', marginBottom: '16px' }}>GAME INFO</h3>
               
               {[
-                { label: 'MIN BET', value: `${formatAmount(game.min_bet)} ${SYM}` },
+                { label: 'MIN BET', value: `${formatAmount(game.min_bet)} ${SYM}${usdParen(usd(game.min_bet))}` },
                 { label: 'ROI TARGET', value: `${(game.roi_bps / 100).toFixed(0)}%` },
                 { label: 'HOST FEE', value: `${(game.host_fee_bps / 100).toFixed(0)}%` },
                 { label: 'TOKEN', value: SYM || '—' },
@@ -1220,7 +1230,7 @@ async function handleWithdraw(bet) {
                    disabled={betLoading}
                    style={{ background: '#f0c040', color: '#000', border: 'none', padding: '18px', fontFamily: 'var(--font-display)', fontSize: '22px', letterSpacing: '0.05em', cursor: betLoading ? 'not-allowed' : 'pointer', width: '100%', opacity: betLoading ? 0.6 : 1 }}
                  >
-                   {betLoading ? 'CLAIMING…' : `CLAIM ${formatAmount(total)} ${SYM}`}
+                   {betLoading ? 'CLAIMING…' : `CLAIM ${formatAmount(total)} ${SYM}${usdParen(usdNow(total))}`}
                  </button>
                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px', textAlign: 'center' }}>
                    You saved another player, so this bounty is reserved for you. Collect it to your wallet.
@@ -1240,7 +1250,7 @@ async function handleWithdraw(bet) {
                  disabled={betLoading}
                  style={{ background: 'var(--accent)', color: '#000', border: 'none', padding: '16px', fontFamily: 'var(--font-display)', fontSize: '20px', letterSpacing: '0.05em', cursor: betLoading ? 'not-allowed' : 'pointer', width: '100%', opacity: betLoading ? 0.6 : 1 }}
                >
-                 {betLoading ? 'COLLECTING…' : `COLLECT ${formatAmount(hostFeesAccrued.amount)} ${SYM}`}
+                 {betLoading ? 'COLLECTING…' : `COLLECT ${formatAmount(hostFeesAccrued.amount)} ${SYM}${usdParen(usdNow(hostFeesAccrued.amount))}`}
                </button>
                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '8px', textAlign: 'center' }}>
                  Your 1% host fee accrues here as players bet. Let it build up before collecting — each claim costs a little SOL in network fees.
@@ -1289,7 +1299,7 @@ async function handleWithdraw(bet) {
           opacity: betLoading ? 0.6 : 1,
         }}
       >
-        {betLoading ? 'CLAIMING...' : `CLAIM JACKPOT ${money(jackpot)} ${SYM}`}
+        {betLoading ? 'CLAIMING...' : `CLAIM JACKPOT ${money(jackpot)} ${SYM}${usdParen(usdNow(jackpot * DEC))}`}
       </button>
     );
   })()
@@ -1313,6 +1323,12 @@ async function handleWithdraw(bet) {
                     marginBottom: '8px',
                   }}
                 />
+                {/* What the typed bet is worth, or the minimum while nothing is typed. */}
+                {usdText((parseFloat(betAmount) || Number(game.min_bet) / DEC) * (tokenInfo ? gameUsd : 0)) ? (
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '8px' }}>
+                    {parseFloat(betAmount) > 0 ? '' : 'Min: '}{usdText((parseFloat(betAmount) || Number(game.min_bet) / DEC) * gameUsd)}
+                  </div>
+                ) : null}
                 <button
                   onClick={handlePlaceBet}
                   disabled={betLoading || platformPaused}

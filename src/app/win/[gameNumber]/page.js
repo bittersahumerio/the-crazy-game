@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
+import { fetchRates } from '@/lib/usdServer';
+import { gameRate, usdOf, usdParen } from '@/lib/usdMath';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002';
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://thecrazygame.fun';
@@ -20,6 +22,12 @@ async function fetchWin(gameNumber) {
   } catch (e) { return null; }
 }
 
+/** What the pot was worth when the game ended, or null (USDC, or a coin with no price): then only the coins are shown. */
+async function potUsd(data) {
+  const rate = gameRate(await fetchRates(), { chain: 'solana', token: data.token_mint, id: data.game_number, over: true, end: 0 });
+  return usdOf(rate, data.jackpot_amount, data.decimals);
+}
+
 export async function generateMetadata({ params }) {
   const p = await params;
   const data = await fetchWin(p.gameNumber);
@@ -29,7 +37,7 @@ export async function generateMetadata({ params }) {
   const usd = fmtWin(data.jackpot_amount, data);
   const pnl = Number(data.pnl_percent).toLocaleString('en-US', { maximumFractionDigits: 1 });
   const title = 'Won ' + data.game_name + ' on The Crazy Game';
-  const description = usd + ' jackpot · ' + pnl + '% PnL';
+  const description = usd + usdParen(await potUsd(data)) + ' jackpot · ' + pnl + '% PnL';
   return {
     title,
     description,
@@ -63,6 +71,7 @@ export default async function WinPage({ params }) {
   const lastBetUsd = (Number(data.last_bet_amount) / 1_000_000).toFixed(2);
   const pnl = Number(data.pnl_percent).toLocaleString('en-US', { maximumFractionDigits: 1 });
   const refUrl = SITE_URL + '/?ref=' + (data.winner_ref_code || '');
+  const inUsd = await potUsd(data);
   const NL = String.fromCharCode(10) + String.fromCharCode(10);
   const tweetText = 'Won ' + data.game_name + ' on The Crazy Game.' + NL + SITE_URL;
   const tweetUrl = 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(tweetText);
@@ -91,6 +100,12 @@ export default async function WinPage({ params }) {
           <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(56px, 13vw, 96px)', color: 'var(--accent)', lineHeight: 1, marginBottom: '20px' }}>
             {usd}
           </div>
+
+          {inUsd ? (
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(20px, 4.5vw, 32px)', color: 'var(--text-secondary)', letterSpacing: '0.05em', marginBottom: '12px' }}>
+              {inUsd}
+            </div>
+          ) : null}
 
           <div style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(20px, 4.5vw, 32px)', color: 'var(--text-primary)', letterSpacing: '0.05em', marginBottom: '40px' }}>
             {pnl}% PNL

@@ -42,6 +42,8 @@ import {
 import { CoinTile, Addr, CopyAddr, PHASE_COLOR } from '@/components/bnb/ui';
 import { flagFor } from '@/lib/evmAccept';
 import { walletBotLink } from '@/lib/walletBot';
+import { useRates } from '@/lib/usd';
+import { rateOf, gameRate, usdOf, usdParen } from '@/lib/usdMath';
 
 // ⭐ THE ONE THING ON THIS PAGE THAT IS NOT A CHAIN READ, and it is not a shortcut.
 // A salvation is split across two events: SalvationRequested carries WHO it pays,
@@ -77,6 +79,7 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
   //    chainOf); `chain` stays the plain key for the backend, the wallet and the launchpad routes.
   const onChain = v ? chain + '@v' + v : chain;
   const c = chainOf(onChain);
+  const rates = useRates();
   const readOnly = !!v;
   // ⭐ EVERY EVM CHAIN HAS A LEDGER NOW — one indexer process each, one shared database, rows kept
   //    apart by the contract column they were always keyed on. `chain` rides along on every call so
@@ -236,6 +239,14 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
   const iWon = Boolean(game && account && game.jackpotClaimed
     && game.lastBettor && game.lastBettor.toLowerCase() === account.toLowerCase());
   const sym = game ? symbolOf(game.token, onChain) : '';
+  // ⭐ DOLLARS BESIDE THE COINS. The game's own figures use the price while it runs, then the price when it ended; what is
+  //    still waiting to be collected is worth what the coin is worth NOW. null = no price, and nothing is drawn.
+  const gameUsd = game && sym ? gameRate(rates, { chain, token: game.token.address, id: game.id, contract: c.game,
+    over: phase.key !== 'running' && phase.key !== 'opening', end: game.timerEnd }) : null;
+  const nowUsd = game && sym ? rateOf(rates, chain, game.token.address) : null;
+  const usd = (raw) => usdOf(gameUsd, raw, dec);
+  const usdNow = (raw) => usdOf(nowUsd, raw, dec);
+  const usdLine = (raw) => (usd(raw) ? <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{usd(raw)}</div> : null);
   const wei = useMemo(() => { try { return parse(amount, dec); } catch { return 0n; } }, [amount, dec]);
   // ⭐ BET THE CHAIN'S OWN COIN IN ONE TRANSACTION. Only when native alone covers the whole stake
   //    plus gas: the contract requires msg.value to equal the stake exactly, so this cannot top up
@@ -525,6 +536,11 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
               </span>
               {sym ? <span style={{ fontFamily: 'var(--font-display)', fontSize: '20px', color: 'var(--text-secondary)' }}>{sym}</span> : null}
             </div>
+            {usd(game.jackpotClaimed ? settled && settled.final_jackpot : game.jackpot) ? (
+              <div style={{ fontSize: '14px', color: 'var(--text-secondary)', marginBottom: '4px' }}>
+                {usd(game.jackpotClaimed ? settled && settled.final_jackpot : game.jackpot)}
+              </div>
+            ) : null}
             <div style={{ fontSize: '11px', color: 'var(--text-muted)', letterSpacing: '0.1em' }}>{game.jackpotClaimed ? 'JACKPOT WON' : 'JACKPOT'}</div>
           </div>
 
@@ -657,7 +673,7 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                           <Tooltip>NO ROLL. The oracle did not answer in time, so this save paid the fixed fallback rate instead of drawing a tier.</Tooltip>
                         ) : null}
                       </td>
-                      <td style={cell}>{sv.amount == null ? '—' : fmt(BigInt(sv.amount), dec) + ' ' + sym}</td>
+                      <td style={cell}>{sv.amount == null ? '—' : fmt(BigInt(sv.amount), dec) + ' ' + sym + usdParen(usd(sv.amount))}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -734,8 +750,8 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                       {/* ⭐ THE GROSS, as Solana shows it — what the player actually paid, so this
                           agrees with MIN BET in the game info above. netAmount is what survives the
                           platform and host fees and reads ~4% light against the stated minimum. */}
-                      <td style={cell}>{fmt(grossOf(b), dec)}</td>
-                      <td style={cell}>{fmt(b.roiTarget, dec)}</td>
+                      <td style={cell}>{fmt(grossOf(b), dec)}{usdLine(grossOf(b))}</td>
+                      <td style={cell}>{fmt(b.roiTarget, dec)}{usdLine(b.roiTarget)}</td>
                       <td style={cell}>
                         {fmt(b.accrued, dec)}
                         {/* ⚠️ NOT A BUG, AND IT LOOKS EXACTLY LIKE ONE. A bet keeps taking its share
@@ -820,7 +836,10 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
                 placeholder={fmt(game.minBet, dec) + ' min'}
                 inputMode="decimal"
               />
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{sym}</span>
+              {/* What the typed bet is worth, or the minimum while nothing is typed. */}
+              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                {sym}{wei > 0n ? usdParen(usd(wei)) : usd(game.minBet) ? ' (min ' + usd(game.minBet) + ')' : ''}
+              </span>
               {needsApproval && permit ? (
                 // ⭐ ONE TRANSACTION. The approval travels as an off-chain signature in the
                 // calldata, so there is no separate approve to mine. Still two wallet prompts
@@ -928,7 +947,7 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
               </div>
               <div><span style={label}>SAVES PAID</span>{String(game.salvadorCount)}</div>
               {bountyNow !== null
-                ? <div><span style={label}>A SAVE RIGHT NOW</span><strong>{fmt(bountyNow, dec)} {sym}</strong></div>
+                ? <div><span style={label}>A SAVE RIGHT NOW</span><strong>{fmt(bountyNow, dec)} {sym}</strong>{usdParen(usd(bountyNow))}</div>
                 : null}
               {game.salvationPendingNum > 0n
                 ? <div><span style={label}>ROLLING</span>{String(game.salvationPendingNum)} awaiting the oracle</div>
@@ -968,13 +987,13 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
               {phase.key === 'claimable' && isLastBettor ? (
                 <button style={dim(btn, !!blocker)} disabled={!!blocker}
                   onClick={() => run('jackpot', () => claimJackpot(provider, account, game.id, onChain))}>
-                  {busy === 'jackpot' ? 'claiming…' : 'claim jackpot ' + fmt(game.jackpot, dec) + ' ' + sym}
+                  {busy === 'jackpot' ? 'claiming…' : 'claim jackpot ' + fmt(game.jackpot, dec) + ' ' + sym + usdParen(usdNow(game.jackpot))}
                 </button>
               ) : null}
               {myBounties.map((b) => (
                 <button key={b.id} style={dim(btn, !!blocker)} disabled={!!blocker}
                   onClick={() => run('bounty', () => claimBounty(provider, account, game.id, b.id, onChain))}>
-                  claim bounty on #{b.id} — {fmt(b.bountyOwed, dec)} {sym}
+                  claim bounty on #{b.id} — {fmt(b.bountyOwed, dec)} {sym}{usdParen(usdNow(b.bountyOwed))}
                 </button>
               ))}
             </div>
@@ -990,11 +1009,11 @@ export default function BnbGameDetail({ gameId, embedded = false, chain = 'bsc',
           <div style={box}>
             <span style={label}>GAME INFO</span>
             <div style={{ display: 'grid', gap: '10px', marginTop: '10px', fontSize: '13px' }}>
-              <div><span style={label}>POOL</span>{fmt(game.poolBalance, dec)} {sym}</div>
-              <div><span style={label}>RESERVED</span>{fmt(game.reservedBalance, dec)} {sym}</div>
+              <div><span style={label}>POOL</span>{fmt(game.poolBalance, dec)} {sym}{usdParen(usd(game.poolBalance))}</div>
+              <div><span style={label}>RESERVED</span>{fmt(game.reservedBalance, dec)} {sym}{usdParen(usd(game.reservedBalance))}</div>
               {game.pendingBountyMax > 0n
                 ? <div><span style={label}>BOUNTY CEILING</span>{fmt(game.pendingBountyMax, dec)} {sym}</div> : null}
-              <div><span style={label}>MIN BET</span>{fmt(game.minBet, dec)} {sym}</div>
+              <div><span style={label}>MIN BET</span>{fmt(game.minBet, dec)} {sym}{usdParen(usd(game.minBet))}</div>
               <div><span style={label}>ROI TARGET</span>{pct(game.roiBps)}</div>
               <div><span style={label}>HOST FEE</span>{pct(game.hostFeeBps)}</div>
               <div><span style={label}>PLATFORM FEE</span>{pct(game.platformFeeBps)}</div>

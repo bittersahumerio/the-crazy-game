@@ -86,9 +86,11 @@ async function draw(p) {
   const pill = (text, color, solid) => (
     <div style={{ display: 'flex', alignItems: 'center', height: 46, padding: '0 22px', borderRadius: 999, border: '2px solid ' + color, background: solid ? color : 'transparent', color: solid ? BG : color, fontSize: 28, letterSpacing: '0.08em' }}>{text}</div>
   );
-  const panel = (label, children, flex, tint) => (
+  const panel = (label, children, flex, tint, note) => (
     <div style={{ display: 'flex', flexDirection: 'column', flex, height: 184, padding: '26px 34px 0', background: PANEL, borderRadius: 16, border: '2px solid ' + tint }}>
-      <div style={{ display: 'flex', fontSize: 27, color: DIM, letterSpacing: '0.12em' }}>{label}</div>
+      <div style={{ display: 'flex', fontSize: 27, color: DIM, letterSpacing: '0.12em' }}>
+        {label}{note ? <div style={{ display: 'flex', marginLeft: 18, color: WHITE, letterSpacing: '0.04em' }}>{note}</div> : null}
+      </div>
       <div style={{ display: 'flex', alignItems: 'center', height: 116 }}>{children}</div>
     </div>
   );
@@ -125,7 +127,7 @@ async function draw(p) {
                 <div style={{ display: 'flex', alignItems: 'baseline', color: ACCENT }}>
                   <div style={{ display: 'flex', fontSize: sized(sum, [[8, 108], [11, 88], [15, 68]]), lineHeight: 1 }}>{sum}</div>
                   <div style={{ display: 'flex', marginLeft: 16, fontSize: 44 }}>{clip(p.ticker, 10)}</div>
-                </div>, 3, p.state === 'ended' ? '#262626' : ACCENT) : null}
+                </div>, 3, p.state === 'ended' ? '#262626' : ACCENT, p.usd) : null}
               {RIGHT ? panel(RIGHT[0], <div style={{ display: 'flex', fontSize: p.state === 'ended' ? 66 : 92, lineHeight: 1.05 }}>{RIGHT[1]}</div>, 2, '#262626') : null}
             </div>
           ) : (

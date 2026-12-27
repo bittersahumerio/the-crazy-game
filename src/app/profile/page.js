@@ -10,8 +10,10 @@ import ShareWinButton from '@/components/ShareWinButton';
 import bs58 from 'bs58';
 import Navbar from '@/components/Navbar';
 import Link from 'next/link';
+import { useRates } from '@/lib/usd';
+import { gameRate, usdOf, usdParen } from '@/lib/usdMath';
 import toast from 'react-hot-toast';
-import { getTokenInfo, getProgram, getBetPda, getEscrowPda, getHostFeeVaultPda, PROGRAM_ID, WSOL_MINT } from '@/lib/program';
+import { USDC_MINT, getTokenInfo, getProgram, getBetPda, getEscrowPda, getHostFeeVaultPda, PROGRAM_ID, WSOL_MINT } from '@/lib/program';
 import LinkedWallets, { EvmOnlyProfile } from '@/components/LinkedWallets';
 import { useEvmWallet } from '@/lib/evmWallet';
 
@@ -76,6 +78,7 @@ export default function ProfilePage() {
   const [scovilles, setScovilles] = useState(0);
   const [heatRank, setHeatRank] = useState(null);
   const [tokenInfoByMint, setTokenInfoByMint] = useState({});
+  const rates = useRates();
   // [host fee] Every host-fee vault of THIS wallet that still holds something. See the effect below.
   const [hostFeeVaults, setHostFeeVaults] = useState([]);
   const [collectingFees, setCollectingFees] = useState(false);
@@ -565,11 +568,18 @@ export default function ProfilePage() {
   // Token-aware amount: uses the game's mint for decimals + symbol (falls back to USDC).
   function fmtTok(amount, mint) {
     const ti = mint ? tokenInfoByMint[mint] : null;
+    if (!ti && mint && mint !== USDC_MINT.toBase58()) return '…';   // not known yet: never show it as so many USDC
     const dec = ti ? 10 ** ti.decimals : 1_000_000;
     const sym = ti?.symbol ?? 'USDC';
     const v = parseInt(amount) / dec;
     const mx = dec >= 1e8 ? (v > 0 && v < 1 ? 5 : 3) : 2;  // [SOL games] more precision for SOL
     return `${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: Math.max(2, mx) })} ${sym}`;
+  }
+
+  // Dollars beside a game's coins: today's price while it runs, the price when it ended after that; null draws nothing.
+  function usdTok(amount, mint, gameNumber, end) {
+    const over = Number(end || 0) <= Date.now() / 1000;
+    return usdOf(gameRate(rates, { chain: 'solana', token: mint, id: gameNumber, over, end: end || 0 }), amount, tokenInfoByMint[mint]?.decimals);
   }
 
   function shortAddress(addr) {
@@ -900,10 +910,12 @@ export default function ProfilePage() {
                         </div>
                         <div style={{ textAlign: 'right' }}>
                           <div style={{ fontSize: '13px', color: 'var(--text-primary)' }}>{fmtTok(bet.amount, bet.token_mint)}</div>
+                          {usdTok(bet.amount, bet.token_mint, bet.game_number, bet.timer_end) ? <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{usdTok(bet.amount, bet.token_mint, bet.game_number, bet.timer_end)}</div> : null}
                           <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>WAGERED</div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
                           <div style={{ fontSize: '13px', color: 'var(--text-primary)' }}>{fmtTok(bet.roi_target, bet.token_mint)}</div>
+                          {usdTok(bet.roi_target, bet.token_mint, bet.game_number, bet.timer_end) ? <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{usdTok(bet.roi_target, bet.token_mint, bet.game_number, bet.timer_end)}</div> : null}
                           <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>ROI TARGET</div>
                         </div>
                         <div style={{ textAlign: 'right' }}>
@@ -950,8 +962,8 @@ export default function ProfilePage() {
                       </Link>
                       <span style={{ fontSize: '10px', color: 'var(--text-muted)', marginLeft: '8px' }}>#{bet.bet_index}</span>
                     </div>
-                    <div style={{ textAlign: 'right' }}>{fmtTok(bet.amount, bet.token_mint)}</div>
-                    <div style={{ textAlign: 'right' }}>{fmtTok(bet.roi_target, bet.token_mint)}</div>
+                    <div style={{ textAlign: 'right' }}>{fmtTok(bet.amount, bet.token_mint)}{usdTok(bet.amount, bet.token_mint, bet.game_number, bet.timer_end) ? <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{usdTok(bet.amount, bet.token_mint, bet.game_number, bet.timer_end)}</div> : null}</div>
+                    <div style={{ textAlign: 'right' }}>{fmtTok(bet.roi_target, bet.token_mint)}{usdTok(bet.roi_target, bet.token_mint, bet.game_number, bet.timer_end) ? <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{usdTok(bet.roi_target, bet.token_mint, bet.game_number, bet.timer_end)}</div> : null}</div>
                     <div style={{ textAlign: 'right', fontSize: '11px', color: 'var(--text-muted)' }}>{formatDate(bet.placed_at)}</div>
                     <div style={{ textAlign: 'right', fontSize: '11px', color: bet.withdrawn ? 'var(--text-muted)' : bet.reserved ? 'var(--accent)' : 'var(--text-secondary)' }}>
                       {bet.withdrawn ? 'WITHDRAWN' : bet.reserved ? 'READY' : 'ACTIVE'}
@@ -991,7 +1003,7 @@ export default function ProfilePage() {
                         {game.name || `#${String(game.game_number).padStart(4, '0')}`}
                         <span style={{ fontSize: '10px', color: 'var(--text-muted)', marginLeft: '8px' }}>#{String(game.game_number).padStart(4, '0')}</span>
                       </Link>
-                      <div style={{ textAlign: 'right' }}>{fmtTok(game.pool_balance, game.token_mint)}</div>
+                      <div style={{ textAlign: 'right' }}>{fmtTok(game.pool_balance, game.token_mint)}{usdTok(game.pool_balance, game.token_mint, game.game_number, game.timer_end) ? <div style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{usdTok(game.pool_balance, game.token_mint, game.game_number, game.timer_end)}</div> : null}</div>
                       <div style={{ textAlign: 'right' }}>{(game.roi_bps / 100).toFixed(0)}%</div>
                       <div style={{ textAlign: 'right' }}>{game.bet_count}</div>
                       <div style={{ textAlign: 'right', fontSize: '11px', color: isLive ? 'var(--accent)' : 'var(--text-muted)' }}>
@@ -1018,6 +1030,7 @@ export default function ProfilePage() {
                 {wins.map((w, i) => {
                   const usd = fmtTok(w.jackpot_amount, w.token_mint);
                   const lastBetUsd = fmtTok(w.last_bet_amount, w.token_mint);
+                  const inUsd = usdTok(w.jackpot_amount, w.token_mint, w.game_number, 0);
                   const pnl = Number(w.pnl_percent).toLocaleString('en-US', { maximumFractionDigits: 1 });
                   return (
                     <div key={w.game_number} style={{
@@ -1033,7 +1046,7 @@ export default function ProfilePage() {
                             {w.game_name} <span style={{ color: 'var(--text-muted)' }}>#{String(w.game_number).padStart(4, '0')}</span>
                           </div>
                           <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                            {lastBetUsd} bet → {usd} jackpot
+                            {lastBetUsd} bet → {usd} jackpot{usdParen(inUsd)}
                           </div>
                         </div>
                       </div>

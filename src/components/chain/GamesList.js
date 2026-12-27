@@ -20,6 +20,8 @@ import TypeBadge, { timerBadgeKind, modeBadgeKind } from '@/components/TypeBadge
 import HowToPlay from '@/components/HowToPlay';
 import { fmt, pct, phaseOf, symbolOf, shortAddr, chainOf, STAGING, tokenInfo } from '@/lib/bnbGame';
 import { flagFor } from '@/lib/evmAccept';
+import { useRates } from '@/lib/usd';
+import { gameRate, usdOf } from '@/lib/usdMath';
 import { CoinTile, Addr, PHASE_COLOR } from '@/components/bnb/ui';
 
 const API = process.env.NEXT_PUBLIC_API_URL || '';
@@ -102,6 +104,7 @@ const keyOf = (v, id) => (v ? 'v' + v + ':' : '') + String(id);
 
 export default function GamesList({ chain = 'bsc' }) {
   const c = chainOf(chain);
+  const rates = useRates();
   const [games, setGames] = useState(null);
   const [error, setError] = useState('');
   const [total, setTotal] = useState(0);
@@ -251,6 +254,10 @@ export default function GamesList({ chain = 'bsc' }) {
               const done = phase.key === 'finished';
               const k = keyOf(g.v, g.id);
               const fin = settled[k] || null;
+              // Dollars beside the coins; null (nothing drawn) while the coin or its price is unknown.
+              const rate = sym ? gameRate(rates, { chain, token: g.token.address, id: g.id, contract: chainOf(g.v ? chain + '@v' + g.v : chain).game,
+                over: phase.key !== 'running' && phase.key !== 'opening', end: g.timerEnd }) : null;
+              const potUsd = usdOf(rate, done ? (fin ? fin.final_jackpot : null) : g.jackpot, dec);
               const title = names[k] || (sym ? sym + ' GAME' : 'GAME #' + String(g.id).padStart(4, '0'));
               return (
                 <div key={k} style={cardBox}
@@ -308,13 +315,14 @@ export default function GamesList({ chain = 'bsc' }) {
                       {sym ? <span style={{ fontSize: '24px', color: 'var(--text-secondary)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '50%' }}>{sym}</span> : null}
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '20px', letterSpacing: '0.05em' }}>
+                      {potUsd ? <span style={{ fontSize: '15px', color: 'var(--text-primary)', fontWeight: 600, marginRight: '6px' }}>{potUsd}</span> : null}
                       {done ? 'JACKPOT WON' : 'IN POOL'}
                     </div>
 
                     <div className="grid-stats-4" style={{ gap: '8px' }}>
                       {[
                         // Compact, as /games shows it: a 320px card has no room for 52,732.75.
-                        { label: 'MIN BET', value: compact(g.minBet, dec), unit: sym },
+                        { label: 'MIN BET', value: compact(g.minBet, dec), unit: sym, usd: usdOf(rate, g.minBet, dec) },
                         { label: 'ROI', value: pct(g.roiBps) },
                         { label: 'BETS', value: String(g.betCount) },
                         { label: 'TIMER', value: Number(g.timerMode) === 1
@@ -324,6 +332,7 @@ export default function GamesList({ chain = 'bsc' }) {
                         <div key={stat.label} style={{ background: 'var(--bg)', padding: '10px', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', textAlign: 'center' }}>
                           <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--accent)' }}>{stat.value}</div>
                           {stat.unit ? <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '1px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{stat.unit}</div> : null}
+                          {stat.usd ? <div style={{ fontSize: '10px', color: 'var(--text-secondary)', marginTop: '1px', whiteSpace: 'nowrap' }}>{stat.usd}</div> : null}
                           <div style={{ fontSize: '10px', color: 'var(--text-muted)', letterSpacing: '0.08em', marginTop: '4px' }}>{stat.label}</div>
                         </div>
                       ))}
