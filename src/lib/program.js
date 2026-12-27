@@ -203,3 +203,15 @@ export async function fundGameIx(program, connection, { gamePda, host, mint, hos
   }
   return program.methods.fundGame().accounts({ ...accounts, hostFeeVault: getHostFeeVaultPda(gamePda), rent: SYSVAR_RENT_PUBKEY }).instruction();
 }
+
+/** getTokenInfo for a whole page: four at a time, each handed over as it arrives (one slow coin does not hold the others back). */
+export async function eachTokenInfo(connection, mints, onInfo) {
+  const left = [...mints];
+  const worker = async () => {
+    while (left.length) {
+      const m = left.shift();
+      try { onInfo(m, await getTokenInfo(connection, m)); } catch (e) { /* skip */ }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+}

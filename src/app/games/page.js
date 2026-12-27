@@ -6,7 +6,7 @@ import Navbar from '@/components/Navbar';
 import TypeBadge, { timerBadgeKind, modeBadgeKind } from '@/components/TypeBadge';
 import HowToPlay from '@/components/HowToPlay';
 import Link from 'next/link';
-import { getTokenInfo, getSelectableTokens } from '@/lib/program';
+import { eachTokenInfo, getSelectableTokens } from '@/lib/program';
 
 import { gameImageSrc } from '@/lib/gameImage';
 import { useRates } from '@/lib/usd';
@@ -262,13 +262,7 @@ export default function GamesPage() {
     const missing = mints.filter(m => !tokenInfoByMint[m]);
     if (missing.length === 0) return;
     let cancelled = false;
-    (async () => {
-      const updates = {};
-      for (const m of missing) {
-        try { updates[m] = await getTokenInfo(rpcConnection, m); } catch (e) { /* skip */ }
-      }
-      if (!cancelled && Object.keys(updates).length) setTokenInfoByMint(prev => ({ ...prev, ...updates }));
-    })();
+    eachTokenInfo(rpcConnection, missing, (m, info) => { if (!cancelled) setTokenInfoByMint(prev => ({ ...prev, [m]: info })); });
     return () => { cancelled = true; };
   }, [games]);
 

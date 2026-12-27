@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { useRates } from '@/lib/usd';
 import { gameRate, usdOf } from '@/lib/usdMath';
 import { useConnection } from '@solana/wallet-adapter-react';
-import { USDC_MINT, getTokenInfo } from '@/lib/program';
+import { USDC_MINT, eachTokenInfo } from '@/lib/program';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
 
@@ -47,11 +47,7 @@ export default function PublicProfilePage() {
     const missing = mints.filter(m => !tokenInfoByMint[m]);
     if (!missing.length) return;
     let cancelled = false;
-    (async () => {
-      const updates = {};
-      for (const m of missing) { try { updates[m] = await getTokenInfo(connection, m); } catch (e) {} }
-      if (!cancelled && Object.keys(updates).length) setTokenInfoByMint(prev => ({ ...prev, ...updates }));
-    })();
+    eachTokenInfo(connection, missing, (m, info) => { if (!cancelled) setTokenInfoByMint(prev => ({ ...prev, [m]: info })); });
     return () => { cancelled = true; };
   }, [bets, gamesHosted, connection]);
   const now = Math.floor(Date.now() / 1000);

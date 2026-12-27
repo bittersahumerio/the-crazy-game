@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { useRates } from '@/lib/usd';
 import { gameRate, usdOf, usdParen } from '@/lib/usdMath';
 import toast from 'react-hot-toast';
-import { USDC_MINT, getTokenInfo, getProgram, getBetPda, getEscrowPda, getHostFeeVaultPda, PROGRAM_ID, WSOL_MINT } from '@/lib/program';
+import { USDC_MINT, getTokenInfo, eachTokenInfo, getProgram, getBetPda, getEscrowPda, getHostFeeVaultPda, PROGRAM_ID, WSOL_MINT } from '@/lib/program';
 import LinkedWallets, { EvmOnlyProfile } from '@/components/LinkedWallets';
 import { useEvmWallet } from '@/lib/evmWallet';
 
@@ -106,11 +106,7 @@ export default function ProfilePage() {
     const missing = mints.filter(m => !tokenInfoByMint[m]);
     if (!missing.length) return;
     let cancelled = false;
-    (async () => {
-      const updates = {};
-      for (const m of missing) { try { updates[m] = await getTokenInfo(connection, m); } catch (e) {} }
-      if (!cancelled && Object.keys(updates).length) setTokenInfoByMint(prev => ({ ...prev, ...updates }));
-    })();
+    eachTokenInfo(connection, missing, (m, info) => { if (!cancelled) setTokenInfoByMint(prev => ({ ...prev, [m]: info })); });
     return () => { cancelled = true; };
   }, [activeBets, bets, gamesHosted, wins, pendingBets, connection]);
 
